@@ -2,6 +2,7 @@ package io.hyperfoil.tools.qdup.stream;
 
 import io.hyperfoil.tools.yaup.Sets;
 import org.jboss.logging.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.lang.invoke.MethodHandles;
@@ -16,6 +17,7 @@ import java.util.stream.Collectors;
 public class EscapeFilteredStream extends MultiStream {
     private final static Logger logger = Logger.getLogger(MethodHandles.lookup().lookupClass());
 
+    private static final int BS = 8; //backspace
     private static final int CR = 13;  //\u000d
     private static final int ESC = 27; //\u001b
     private static final int NULL = 0; //\u0000
@@ -23,6 +25,10 @@ public class EscapeFilteredStream extends MultiStream {
     private static final int SHIFT_OUT = 14;
     public static final byte[] OSC_3008_PREFIX = new byte[]{ESC,']','3','0','0','8'};
     public static final byte[] OSC_3008_SUFFIX = new byte[]{ESC,'\\'};
+    public static final byte[] OSC_2_PREFIX = new byte[]{ESC,']','2',';'};
+    public static final byte[] OSC_2_SUFFIX = new byte[]{7};
+    public static final byte[] OSC_1_PREFIX = new byte[]{ESC,']','1',';'};
+    public static final byte[] OSC_1_SUFFIX = new byte[]{7};
 
     //https://en.wikipedia.org/wiki/ANSI_escape_code
     private static final Set<Character> CONTROL_SUFFIX = Sets.of(
@@ -49,10 +55,13 @@ public class EscapeFilteredStream extends MultiStream {
             (char)7, //BEL
             (char)156 //ST
             );
+    private static final org.slf4j.Logger log = LoggerFactory.getLogger(EscapeFilteredStream.class);
 
     private byte[] buffered;
     private int writeIndex = 0;
     private boolean osc3008 = false;
+    private boolean osc2 = false;
+    private boolean osc1 = false;
 
     public EscapeFilteredStream(){this("");}
     public EscapeFilteredStream(String name){
@@ -184,10 +193,22 @@ public class EscapeFilteredStream extends MultiStream {
             if (flushIndex > 0) {
                 System.arraycopy(buffered, flushIndex, buffered, 0, writeIndex - flushIndex);
                 writeIndex = writeIndex - flushIndex;
-                if(isosc3008Start(buffered,0,writeIndex)){
+                if(isOsc3008Start(buffered,0,writeIndex)){
                     osc3008 = true;
+                }else{
+                    osc3008 = false;
                 }
+                if(isOsc2Start(buffered,0,writeIndex)){
+                    osc2 = true;
 
+                }else{
+                    osc2 = false;
+                }
+                if(isOsc1Start(buffered,0,writeIndex)){
+                    osc1 = true;
+                }else {
+                    osc1 = false;
+                }
             }
 
         }catch(Exception e){
@@ -197,7 +218,7 @@ public class EscapeFilteredStream extends MultiStream {
     }
     //basically just makes sure we have \u001b[...m
     //checks that the escape sequence is complete and not partially finished
-    public boolean isosc3008Start(byte b[], int off, int len){
+    public boolean isOsc3008Start(byte b[], int off, int len){
         return len>=6 &&
                 b[ off + 0 ]==OSC_3008_PREFIX[0] &&
                 b[ off + 1 ]==OSC_3008_PREFIX[1] &&
@@ -207,9 +228,38 @@ public class EscapeFilteredStream extends MultiStream {
                 b[ off + 5 ]==OSC_3008_PREFIX[5];
     }
     public boolean isOsc3008Full(byte b[], int off, int len){
-        return isosc3008Start(b,off,len) &&
+        return isOsc3008Start(b,off,len) &&
                 b[off+ len -2] == OSC_3008_SUFFIX[0] &&
                 b[off+ len -1] == OSC_3008_SUFFIX[1];
+    }
+    public boolean isOsc2Start(byte b[],int off, int len){
+        return len >= OSC_2_PREFIX.length &&
+                b[off ] == OSC_2_PREFIX[0] &&
+                b[off+1] == OSC_2_PREFIX[1] &&
+                b[off+2] == OSC_2_PREFIX[2] &&
+                b[off+3] == OSC_2_PREFIX[3];
+    }
+    public boolean isOsc2Full(byte b[], int off, int len){
+        return isOsc2Start(b,off,len) &&
+                b[off+len-1] == OSC_2_SUFFIX[0];
+    }
+    public boolean isOsc1Start(byte b[],int off, int len){
+        return len>= OSC_1_PREFIX.length &&
+                b[off] == OSC_1_PREFIX[0] &&
+                b[off+1] == OSC_1_PREFIX[1] &&
+                b[off+2] == OSC_1_PREFIX[2] &&
+                b[off+3] == OSC_1_PREFIX[3];
+    }
+    public boolean isOsc1Full(byte b[],int off, int len){
+        return isOsc1Start(b,off,len) &&
+                b[off+len-1] == OSC_1_SUFFIX[0];
+    }
+    public int matchLength(byte b[],int off,int len,byte tomatch[]){
+        int i=0;
+        while(off+i < b.length && i < len && i < tomatch.length && b[off+i] == tomatch[i]){
+            i++;
+        }
+        return i;
     }
     public boolean isCompleteEscapeSequence(byte b[], int off, int len){
         boolean rtrn =
@@ -218,7 +268,7 @@ public class EscapeFilteredStream extends MultiStream {
                 (
                   len >= 2 && b[off]=='#' && b[off+1] == ESC && isCompleteEscapeSequence(b,off+1,len-1)
                 ) || (
-                    len >= 2 && b[off]=='e' && b[off+1]==8    //miss-configured backspace in zsh
+                    len >= 2 && (b[off]=='e' || b[off]=='w') && b[off+1]==8    //miss-configured backspace in zsh
                 ) ||
                 (
                     b[off]==ESC
@@ -245,7 +295,9 @@ public class EscapeFilteredStream extends MultiStream {
                             && b[off+13]==ESC
                             && b[off+14]=='\\'
                         ) || ( // osc 3008 start of message and end of message
-                          isOsc3008Full(b,off,len)
+                          isOsc3008Full(b,off,len) ||
+                          isOsc1Full(b,off,len) ||
+                          isOsc2Full(b,off,len)
                         ) || (
                           len >= 2 && b[off+ 1]=='\\' // osc 3008 end of message
                         )
@@ -264,7 +316,19 @@ public class EscapeFilteredStream extends MultiStream {
     public int escapeLength(byte b[], int off, int len) {
         boolean matching = true;
         int rtrn = 0;
-        if(osc3008){
+        if(osc1){
+            int i=0;
+            while(rtrn + i < len && b[off + rtrn + i] != OSC_1_SUFFIX[0]){
+                i++;
+            }
+            rtrn += i;
+        }else if (osc2){
+            int i=0;
+            while(rtrn + i < len && b[off + rtrn + i] != OSC_2_SUFFIX[0]){
+                i++;
+            }
+            rtrn += i;
+        }else if(osc3008){
             //look for ESC\
             int i=0;
             while(rtrn + i < len && b[off + rtrn + i] != ESC){
@@ -274,10 +338,10 @@ public class EscapeFilteredStream extends MultiStream {
                 i++;
             }
             rtrn = i;
-        }else if (b[off] == 'e'){ // check for miss-configured zsh backspace
+        }else if (b[off] == 'e' || b[off] == 'w'){ // check for miss-configured zsh backspace
             if(len == 1 ){
                 rtrn = 1;
-            }else if(len >= 2 && b[off+1] == 8){
+            }else if(len >= 2 && b[off+1] == BS){
                 rtrn = 2;
             }
         }else if( len >= 2 && b[off] == '#' && b[off+1] == ESC){ //zsh
@@ -337,25 +401,51 @@ public class EscapeFilteredStream extends MultiStream {
                                 rtrn++;
                             }
                         }else {
+                            int osc1MatchLength = matchLength(b,off,len,OSC_1_PREFIX);
+                            int osc2MatchLength = matchLength(b,off,len,OSC_2_PREFIX);
+                            if( osc1MatchLength == OSC_1_PREFIX.length) {
 
-                            matching = true;
-                            while (rtrn + i < len && i < OSC_3008_PREFIX.length && matching) {
-                                matching = OSC_3008_PREFIX[i] == b[off + rtrn + i];
-                                i++;
-                            }
-                            if (i == OSC_3008_PREFIX.length && matching) {//if fully matching the osc 3008 prefix
-                                //osc3008 = true; //TODO set osc3008 somewhere else?
-                                while (rtrn + i < len && matching) {//scan for ESC\
-                                    if (b[off + rtrn + i] == OSC_3008_SUFFIX[0]) {
-                                        if (rtrn + i + 1 < len && b[off + rtrn + i + 1] == OSC_3008_SUFFIX[1]) {
-                                            i++;
-                                            matching = false;//end of prefix sequence
-                                        }
-                                    }
-                                    i++;//test the next character
+                                i = 0;
+                                while (i + osc1MatchLength < len && b[off + osc1MatchLength + i] != OSC_1_SUFFIX[0]) {
+                                    i++;
                                 }
+                                if(off + osc1MatchLength + i < b.length && b[off + osc1MatchLength + i] == OSC_1_SUFFIX[0]){
+                                    i++;
+                                }
+                                osc1MatchLength += i;
+                                rtrn = osc1MatchLength;
+                            }else if (osc2MatchLength == OSC_2_PREFIX.length) {
+                                i = 0;
+                                while (i + osc2MatchLength < len && b[off + osc2MatchLength + i] != OSC_2_SUFFIX[0]) {
+                                    i++;
+                                }
+                                if(off + osc2MatchLength + i < b.length && b[off + osc2MatchLength + i] == OSC_2_SUFFIX[0]){
+                                    i++;
+                                }
+                                osc2MatchLength += i;
+                                rtrn = osc2MatchLength;
+                            }else if (Math.max(osc1MatchLength,osc2MatchLength) > 2){
+                                rtrn = Math.max(osc1MatchLength,osc2MatchLength);
+                            }else{
+                                matching = true;
+                                while (rtrn + i < len && i < OSC_3008_PREFIX.length && matching) {
+                                    matching = OSC_3008_PREFIX[i] == b[off + rtrn + i];
+                                    i++;
+                                }
+                                if (i == OSC_3008_PREFIX.length && matching) {//if fully matching the osc 3008 prefix
+                                    //osc3008 = true; //TODO set osc3008 somewhere else?
+                                    while (rtrn + i < len && matching) {//scan for ESC\
+                                        if (b[off + rtrn + i] == OSC_3008_SUFFIX[0]) {
+                                            if (rtrn + i + 1 < len && b[off + rtrn + i + 1] == OSC_3008_SUFFIX[1]) {
+                                                i++;
+                                                matching = false;//end of prefix sequence
+                                            }
+                                        }
+                                        i++;//test the next character
+                                    }
+                                }
+                                rtrn += i; //increment i to wherever osc 3008 ended or mid osc 3008
                             }
-                            rtrn += i; //increment i to wherever osc 3008 ended or mid osc 3008
                         }
                     }
 

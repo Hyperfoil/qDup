@@ -18,7 +18,7 @@ public class FishShellTest extends SshTestBase {
     @BeforeClass
     public static void createContainer() {
         try {
-            setup(getPath("keys/qdup.pub"),getPath("keys/qdup"),"FishDockerfile");
+            setup(getPath("keys/qdup.pub"),getPath("keys/qdup"),"FishDockerfile","local/qdup-testcontainer-fish");
         } catch (IOException e) {
             throw new RuntimeException(e);
         }

@@ -7,6 +7,7 @@ import io.hyperfoil.tools.qdup.config.yaml.HostDefinition;
 import io.hyperfoil.tools.qdup.config.yaml.Parser;
 import io.hyperfoil.tools.qdup.shell.AbstractShell;
 import org.junit.After;
+import org.junit.AfterClass;
 import org.junit.Before;
 import org.junit.BeforeClass;
 import org.testcontainers.containers.BindMode;
@@ -103,7 +104,7 @@ public class SshTestBase {
         return builder;
     }
 
-    private static void setIdentityFilePerms(Path identityFilePath, Set<PosixFilePermission> perms){
+    static void setIdentityFilePerms(Path identityFilePath, Set<PosixFilePermission> perms){
         try {
             Files.setPosixFilePermissions(identityFilePath, perms);
         } catch (IOException e) {
@@ -111,22 +112,22 @@ public class SshTestBase {
         }
     }
 
-    private static Set<PosixFilePermission> getKeyDirPerms(){
+    static Set<PosixFilePermission> getKeyDirPerms(){
         Set<PosixFilePermission> perms = new HashSet<>();
         //add owners permission
         perms.add(PosixFilePermission.OWNER_READ);
         perms.add(PosixFilePermission.OWNER_WRITE);
         perms.add(PosixFilePermission.OWNER_EXECUTE);
-        perms.add(PosixFilePermission.GROUP_READ);
-        perms.add(PosixFilePermission.GROUP_WRITE);
-        perms.add(PosixFilePermission.GROUP_EXECUTE);
-        perms.add(PosixFilePermission.OTHERS_READ);
-        perms.add(PosixFilePermission.OTHERS_EXECUTE);
+        //perms.add(PosixFilePermission.GROUP_READ);
+        //perms.add(PosixFilePermission.GROUP_WRITE);
+        //perms.add(PosixFilePermission.GROUP_EXECUTE);
+        //perms.add(PosixFilePermission.OTHERS_READ);
+        //perms.add(PosixFilePermission.OTHERS_EXECUTE);
 
         return perms;
     }
 
-    private static Set<PosixFilePermission> getPrivKeyPerms(){
+    static Set<PosixFilePermission> getPrivKeyPerms(){
         Set<PosixFilePermission> perms = new HashSet<>();
         //add owners permission
         perms.add(PosixFilePermission.OWNER_READ);
@@ -208,31 +209,38 @@ public class SshTestBase {
             throw new RuntimeException(e);
         }
     }
-    public static void setup(Path pubPath ,Path privatePath) throws IOException {
-        setup(pubPath,privatePath,"Dockerfile");
-    }
-    public static void setup(Path pubPath,Path privatePath, String dockerfile) throws IOException {
-        String pub = "";
-        try {
-            pub = Files.readString(pubPath);
-        } catch (IOException e) {
-            e.printStackTrace();
+    @AfterClass
+    public static void stopContainer() {
+        if(container!=null && container.isRunning()) {
+            container.stop();
         }
-        //MountableFile mountableFile = MountableFile.forClasspathResource("keys/qdup.pub",Integer.parseInt("644",8));
-        String pubKey = pub;
-        container = new GenericContainer(new ImageFromDockerfile("local/qdup-testcontainer-zsh",false)
+    }
+
+    public static void setup(Path pubPath ,Path privatePath) throws IOException {
+        setup(pubPath,privatePath,"Dockerfile","local/qdup-testcontainer");
+    }
+    public static void setup(Path pubPath ,Path privatePath,String name) throws IOException {
+        setup(pubPath,privatePath,"Dockerfile",name);
+    }
+    public static GenericContainer createSshContainer(Path pubPath,Path privatePath, String dockerfile,String name) throws IOException {
+        return new GenericContainer(new ImageFromDockerfile(name,false)
                 .withFileFromClasspath("Dockerfile",dockerfile))//"Dockerfile"))
                 .withPrivilegedMode(true)
                 .withImagePullPolicy(PullPolicy.defaultPolicy())
-                .withCopyToContainer(Transferable.of(Files.readAllBytes(pubPath)),"/root/.ssh/authorized_keys")
-                .withCopyToContainer(Transferable.of(Files.readAllBytes(pubPath)),"/root/.ssh/key.pub")
-                .withCopyToContainer(Transferable.of(Files.readAllBytes(privatePath)),"/root/.ssh/key")
+                .withCopyToContainer(Transferable.of(Files.readAllBytes(pubPath),0644),"/root/.ssh/authorized_keys")
+                .withCopyToContainer(Transferable.of(Files.readAllBytes(pubPath),0644),"/root/.ssh/key.pub")
+                .withCopyToContainer(Transferable.of(Files.readAllBytes(privatePath),0600),"/root/.ssh/key")
                 .withCreateContainerCmdModifier(cmd->{
                     ((CreateContainerCmd)cmd).getHostConfig().withSecurityOpts(List.of("label=disable"));
                     ((CreateContainerCmd) cmd).getHostConfig().withDevices(Device.parse("/dev/fuse"));
                 })
-           .withExposedPorts(22);
-
+                .withExposedPorts(22);
+    }
+    public static void setup(Path pubPath,Path privatePath, String dockerfile,String name) throws IOException {
+        //Files.setPosixFilePermissions(privatePath.getParent(),getKeyDirPerms()); //700?
+        Files.setPosixFilePermissions(privatePath,getPrivKeyPerms());
+        //MountableFile mountableFile = MountableFile.forClasspathResource("keys/qdup.pub",Integer.parseInt("644",8));
+        container = createSshContainer(pubPath,privatePath,dockerfile,name);
         container.start();
 
         try {

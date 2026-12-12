@@ -474,7 +474,6 @@ public class ScriptContext implements Context, Runnable{
                     lineQueueSemaphore.acquire();
                     lineQueue.clear();
                 } catch (InterruptedException e) {
-                    System.out.printf("Interrupted cmd=%s%n",cmd.toString());
                     e.printStackTrace();
                 } finally {
                     lineQueueSemaphore.release();

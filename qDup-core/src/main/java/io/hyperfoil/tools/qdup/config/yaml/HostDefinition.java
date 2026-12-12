@@ -6,6 +6,7 @@ import io.hyperfoil.tools.qdup.cmd.Cmd;
 import io.hyperfoil.tools.yaup.json.Json;
 
 import java.util.*;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 public class HostDefinition {
@@ -15,6 +16,7 @@ public class HostDefinition {
     public static final String USERNAME = "username";
     public static final String HOSTNAME = "hostname";
     public static final String PASSWORD = "password";
+    public static final String PASSPHRASE = "passphrase";
     public static final String PORT = "port";
     public static final String PROMPT = "prompt";
     public static final String LOCAL = "local";
@@ -38,10 +40,12 @@ public class HostDefinition {
 
     public static final String IS_SHELL = "is-shell";
     public static final String PS2 = "ps2";
+    public static final String JUMP_HOST = "jump-host";
 
     public static final List<String> KEYS = Arrays.asList(
             USERNAME,HOSTNAME,PASSWORD,PORT,PROMPT,PS2,LOCAL,PLATFORM,CONTAINER,CHECK_CONTAINER_ID,CHECK_CONTAINER_NAME,
-            CREATE_CONTAINER,CREATE_CONNECTED_CONTAINER, RESTART_CONNECTED_CONTAINER,STOP_CONTAINER,CONNECT_SHELL,PLATFORM_LOGIN,EXEC,UPLOAD,DOWNLOAD, IS_SHELL,IDENTITY
+            CREATE_CONTAINER,CREATE_CONNECTED_CONTAINER, RESTART_CONNECTED_CONTAINER,STOP_CONTAINER,CONNECT_SHELL,PLATFORM_LOGIN,EXEC,UPLOAD,DOWNLOAD, IS_SHELL,IDENTITY,
+            JUMP_HOST
     );
 
     public static List<String> unknownKeys(Collection<String> keys){
@@ -87,7 +91,7 @@ public class HostDefinition {
         mapping.set(key,value);
     }
 
-    public Host toHost(State state){
+    public Host toHost(State state, Function<String,Host> lookup){
         Host rtrn = null;
         if(isOneLine()){
             String populated = Cmd.populateStateVariables(oneLine,null,state,null,null);
@@ -104,8 +108,29 @@ public class HostDefinition {
                     mapping.getString(PLATFORM,""),
                     mapping.getString(CONTAINER,"")
             );
+            if(mapping.has(PASSPHRASE)){
+                rtrn.setPassphrase(mapping.getString(PASSPHRASE));
+            }
             if(mapping.has(PS2)){
                 rtrn.setPS2(mapping.get(PS2).toString());
+            }
+            if(mapping.has(JUMP_HOST)){
+                Host found = null;
+                if(mapping.get(JUMP_HOST) instanceof Json){
+                    found = new HostDefinition(mapping.getJson(JUMP_HOST)).toHost(state, lookup);
+                }
+                if (found == null){
+                    String populatedJumphost = Cmd.populateStateVariables(mapping.get(JUMP_HOST).toString(),null,state,null,null);
+                    found = lookup.apply(populatedJumphost);
+                    if(found==null){
+                        found = Host.parse(populatedJumphost);
+                    }
+                }
+                if(found==null){
+                    return null;//failed to create the host
+                }else{
+                    rtrn.setJumpHost(found);
+                }
             }
             if(mapping.has(CHECK_CONTAINER_ID)){
                 rtrn.setCheckContainerId(toList(mapping.get(CHECK_CONTAINER_ID)));
@@ -147,8 +172,6 @@ public class HostDefinition {
             if(mapping.has(IDENTITY)){
                 rtrn.setIdentity(mapping.get(IDENTITY).toString());
             }
-
-
 
         }
         return rtrn;

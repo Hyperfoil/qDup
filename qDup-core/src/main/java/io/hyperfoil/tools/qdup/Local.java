@@ -3,6 +3,7 @@ package io.hyperfoil.tools.qdup;
 import io.hyperfoil.tools.qdup.cmd.Cmd;
 import io.hyperfoil.tools.qdup.config.RunConfigBuilder;
 import io.hyperfoil.tools.qdup.shell.AbstractShell;
+import io.hyperfoil.tools.qdup.shell.ContainerShell;
 import io.hyperfoil.tools.yaup.StringUtil;
 import io.hyperfoil.tools.yaup.json.Json;
 import org.apache.http.client.utils.URIBuilder;
@@ -99,88 +100,150 @@ public class Local {
       } else if (!((new File(path)).exists())){
          logger.error("File does not exist for upload: "+path);
          return false;
-      } else if (!host.isLocal() && host.hasContainerId()){
-         logger.info("Local.upload({},{}:{})", path, host.getSafeString(), destination);
-         Host remoteHost = host.withoutContainer();
-         ScheduledThreadPoolExecutor stpe = new ScheduledThreadPoolExecutor(1);
-         AbstractShell shell = AbstractShell.getShell(
-            remoteHost.getShortHostName()+"-upload",
-            remoteHost, 
-            "",
-            stpe,
-            new SecretFilter(), 
-            null);
-         String remoteDestination = shell.shSync("mktemp -d");
-         boolean uploaded = upload(path,remoteDestination,remoteHost);
-         if(!uploaded){
-            logger.error("failed to upload "+path+" to remote host as part of upload to "+host);
-            stpe.shutdownNow();
-            return false;
-         }
-         File localFile = new File(path);
-         Path remotePath = Path.of(remoteDestination,localFile.getName());
-         String remoteString = remotePath.toString();
-         Json json = new Json();
-         json.set("host",host.toJson());
-         json.set("source",remoteString);
-         json.set("isDirectory",new File(path).isDirectory());
-         json.set("destination",destination);
-         json.set("knownHost",hasKnownHosts()?getKnownHosts():false);
-          if(host.hasNonDefaultIdentity()){
-              json.set("identity",host.getIdentity());
-          }else if (hasIdentity()){
-              json.set("identity",getIdentity());
-          }
-
-          if(host.hasContainerId()){
-            json.set("container",host.getContainerId());
-         }
-         //we need to upload command to send to host, we will send the file from remoteHost
-         List<String> populated = Cmd.populateList(json,host.getUpload()).stream().filter(v->v!=null && !v.isBlank()).collect(Collectors.toUnmodifiableList());
-          if(Cmd.hasPatternReference(populated, StringUtil.PATTERN_PREFIX)){
-            logger.error("failed to populate remote upload pattern: "+populated.stream().collect(Collectors.joining(" "))+"\nhost: "+remoteHost);
-            stpe.shutdownNow();
-            return false;
-         }
-         String mergedUpload = populated.stream().collect(Collectors.joining(" "));
-         String mergedResponse = shell.shSync(mergedUpload);
-         //output
-         //cleanup the folder we created on the remoteHost
-         String rmResponse = shell.shSync("rm -rf "+remoteDestination);
-         stpe.shutdownNow();
-         return true;
-      } else {
-         logger.info("Local.upload({},{}:{})", path, host.getSafeString(), destination);
-         Json json = new Json();
-         json.set("host",host.toJson());
-         json.set("source",path);
-         json.set("isDirectory",new File(path).isDirectory());
-         json.set("destination",destination);
-         json.set("knownHost",hasKnownHosts()?getKnownHosts():false);
-         if(host.hasNonDefaultIdentity()){
-             json.set("identity",host.getIdentity());
-         }else if (hasIdentity()){
-             json.set("identity",getIdentity());
-         }else{
-             //need to have a value for upload
-             json.set("identity",host.getIdentity());
-         }
-         if(host.hasContainerId()){
-            json.set("container",host.getContainerId());
-         }
-
-         List<String> populated = Cmd.populateList(json,host.getUpload()).stream().filter(v->v!=null && !v.isBlank()).collect(Collectors.toUnmodifiableList());
-         if(Cmd.hasPatternReference(populated,StringUtil.PATTERN_PREFIX)){
-            logger.error("failed to populate upload pattern: "+populated.stream().collect(Collectors.joining(" "))+"\nhost: "+host.getSafeString());
-
-            return false;
-         }else{
-
-         }
-         return runSyncProcess(populated,"upload",(line)->{
-            logger.debug(line);
-         });
       }
+      logger.info("Local.upload({},{}:{})", path, host.getSafeString(), destination);
+      List<Host> hostChain = new ArrayList<>();
+      Host currentHost = host;
+      do {
+          hostChain.add(currentHost);
+      } while ( (currentHost = currentHost.getJumphost()) != null);
+      Collections.reverse(hostChain); //download would not need to reverse it
+      boolean isDirectory = new File(path).isDirectory();
+      Host previousHost = null;
+      String previousPath = path;
+      AbstractShell previousShell = null;
+      ScheduledThreadPoolExecutor stpe = new ScheduledThreadPoolExecutor(1);
+      try{
+          for(int i = 0; i < hostChain.size(); ++i) {
+              currentHost = hostChain.get(i);
+              AbstractShell currentShell = null;
+              //if we need to copy to a temp destination
+              if(!currentHost.isLocal() && currentHost.isContainer()){
+                  Host remoteHost = currentHost.withoutContainer();
+                  currentShell = AbstractShell.getShell(
+                          remoteHost.getShortHostName()+"-upload",
+                          remoteHost,
+                          stpe,
+                          new SecretFilter(),
+                          null
+                  );
+                  if(!currentShell.isOpen() || !currentShell.isReady()){
+                      logger.error("Cannot open shell to "+remoteHost.getHostName()+" for upload: "+path);
+                      return false;
+                  }
+                  String remoteDestination = currentShell.shSync("mktemp -d");
+                  File localFile = new File(previousPath);
+                  Path remotePath = Path.of(remoteDestination,localFile.getName());
+                  Json remoteJson = new Json();
+                  remoteJson.set("host",remoteHost.toJson());
+                  remoteJson.set("source",previousPath);
+                  remoteJson.set("isDirectory",isDirectory);
+                  remoteJson.set("destination",remotePath.toString());
+                  remoteJson.set("knownHost",hasKnownHosts()?getKnownHosts():false);
+                  if(remoteHost.hasNonDefaultIdentity()){
+                      remoteJson.set("identity",remoteHost.getIdentity());
+                  }else if (hasIdentity()){
+                      remoteJson.set("identity",getIdentity());
+                  }else{
+                      remoteJson.set("identity",remoteHost.getIdentity());
+                  }
+                  if(currentHost.hasContainerId()){
+                      remoteJson.set("container",currentHost.getContainerId());
+                  }
+                  List<String> populated = Cmd.populateList(remoteJson,remoteHost.getUpload()).stream().filter(v->v!=null && !v.isBlank()).collect(Collectors.toUnmodifiableList());
+                  if(Cmd.hasPatternReference(populated, StringUtil.PATTERN_PREFIX)){
+                      logger.error("failed to populate remote upload pattern: "+populated.stream().collect(Collectors.joining(" "))+"\nhost: "+remoteHost);
+                      return false;
+                  }
+                  //we have the command to upload, now to determine if it runs as a ProcessBuilder or on a remote connection
+                  if(previousShell == null){
+                      boolean ok = runSyncProcess(populated,"upload",(line)->{
+                          logger.debug(line);
+                      });
+                      if(!ok){
+                          return false;
+                      }
+                  }else{
+                      String combined = ContainerShell.populateList(populated,remoteJson);
+                      String response = previousShell.shSync(combined);
+                      //todo check response for errors or check exit code
+                      //cleanup the previous hosts's cache of the file
+                      response = previousShell.shSync("rm -rf "+previousPath);
+                      //close the previous shell
+                      previousShell.close();
+                  }
+                  previousHost = remoteHost;
+                  previousShell = currentShell;
+                  currentShell = null;//to avoid confusing the next section
+                  previousPath = remotePath.toString();
+              }
+
+              //need to create a temp path if de
+              String currentDestination = destination;
+              if(i < hostChain.size()-1){
+                  currentShell = AbstractShell.getShell(
+                          currentHost.getShortHostName()+"-upload",
+                          currentHost,
+                          stpe,
+                          new SecretFilter(),
+                          null
+                  );
+                  if(!(currentShell.isOpen() && currentShell.isReady())){
+                      logger.error("Cannot open shell to "+currentHost.getHostName()+" for upload: "+path);
+                      return false;
+                  }
+                  String remoteDestination = currentShell.shSync("mktemp -d");
+                  File localFile = new File(previousPath);
+                  Path remotePath = Path.of(remoteDestination,localFile.getName());
+                  currentDestination = remotePath.toString();
+              }
+              //now we can copy to the currentHost from previousHost (or local)
+              Json json = new Json();
+              json.set("host",currentHost.toJson());
+              json.set("source",previousPath);
+              json.set("isDirectory",isDirectory);
+              json.set("destination",currentDestination);
+              json.set("knownHost",hasKnownHosts()?getKnownHosts():false);
+              if(currentHost.hasNonDefaultIdentity()){
+                  json.set("identity",currentHost.getIdentity());
+              }else if (hasIdentity()){
+                  json.set("identity",getIdentity());
+              }else{
+                  json.set("identity",currentHost.getIdentity());
+              }
+              if(currentHost.hasContainerId()){
+                  json.set("container",currentHost.getContainerId());
+              }
+              List<String> populated = Cmd.populateList(json,currentHost.getUpload()).stream().filter(v->v!=null && !v.isBlank()).collect(Collectors.toUnmodifiableList());
+              if(Cmd.hasPatternReference(populated, StringUtil.PATTERN_PREFIX)){
+                  logger.error("failed to populate remote upload pattern: "+populated.stream().collect(Collectors.joining(" "))+"\nhost: "+currentHost);
+                  return false;
+              }
+              if(previousShell == null){
+                  boolean ok = runSyncProcess(populated,"upload",(line)->{
+                      logger.debug(line);
+                  });
+                  if (!ok) {
+                      return false;
+                  }
+              }else{
+                  String combined = ContainerShell.populateList(populated,json);
+                  String response = previousShell.shSync(combined);
+                  //todo check response for errors or check exit code
+                  //cleanup the previous hosts's cache of the file
+                  response = previousShell.shSync("rm -rf "+previousPath);
+                  //close the previous shell
+                  previousShell.close();
+              }
+              previousHost = currentHost;
+              previousShell = currentShell;
+              currentShell = null;//to avoid confusing the next section
+              previousPath = currentDestination;
+          }
+      }finally {
+          stpe.shutdown();
+      }
+       return true;
    }
 
    private void storePassphrase(String identity, String passphrase) {
@@ -260,90 +323,238 @@ public class Local {
    public boolean download(String path, String destination, Host host) {
       if (path == null || path.isEmpty() || destination == null || destination.isEmpty() || !host.hasDownload()) {
          return false;
-      } else if (!host.isLocal() && host.hasContainerId()){
-         logger.info("Local.download({}:{},{})", host.getSafeString(), path, destination);
-         Host remoteHost = host.withoutContainer();
-         ScheduledThreadPoolExecutor stpe = new ScheduledThreadPoolExecutor(1);
-         AbstractShell downloadShell = AbstractShell.getShell(
-            remoteHost.getShortHostName()+"-download",
-            remoteHost, 
-            "",
-            stpe,
-            new SecretFilter(), 
-            null);
-         //TODO this temp remomte directory should be created based on the host type
-         String remoteDestination = downloadShell.shSync("mktemp -d");
-         Json json = new Json();
-         json.set("host",host.toJson());
-         json.set("source",path);
-         //need a tmp destination on the remoteHost
-         json.set("destination",remoteDestination);
-         json.set("knownHost",hasKnownHosts()?getKnownHosts():false);
-          if(host.hasNonDefaultIdentity()){
-              json.set("identity",host.getIdentity());
-          }else if (hasIdentity()){
-              json.set("identity",getIdentity());
-          }else{
-              //need to have a value for upload
-              json.set("identity",host.getIdentity());
-          }
-
-          if(host.hasContainerId()){
-            json.set("container",host.getContainerId());
-         }
-         List<String> populated = Cmd.populateList(json,host.getDownload()).stream().filter(v->v!=null && !v.isBlank()).collect(Collectors.toUnmodifiableList());
-         String mergedPopulated = populated.stream().collect(Collectors.joining(" "));
-         if(mergedPopulated.contains(StringUtil.PATTERN_PREFIX)){
-            logger.error("unable to fully populate download: "+mergedPopulated);
-            return false;
-         }
-         
-         String mergeResponse = downloadShell.shSync(mergedPopulated);
-         String remoteFileStr = downloadShell.shSync("ls -c1 "+remoteDestination);
-         List<String> remoteFiles = Arrays.asList(remoteFileStr.split(System.lineSeparator()));
-         //if there's only one file we need to directly target it
-         //otherwise we download everything in the remote folder
-         String suffix = remoteFiles.size() == 1 ? "/"+remoteFiles.get(0) + (path.endsWith("/") ? "/" : "") : "/";
-         //at this point the files should exist on remoteDestination
-         //adding the / to end of remoteDestination to transfer content not folder
-         boolean rtrn = download(remoteDestination+suffix, destination, remoteHost);
-         //at this point the files are local, we can delete the remote dir
-         String remoteDeleteResp = downloadShell.shSync("rm -rf "+remoteDestination);
-         downloadShell.close(false);
-         stpe.shutdownNow();
-         return rtrn;
-      }else{
-         logger.info("Local.download({}:{},{})", host.getSafeString(), path, destination);
-         Json json = new Json();
-         json.set("host",host.toJson());
-         json.set("source",path);
-         json.set("destination",destination);
-         json.set("knownHost",hasKnownHosts()?getKnownHosts():false);
-         if(host.hasNonDefaultIdentity()){
-            json.set("identity",host.getIdentity());
-         }else if (hasIdentity()){
-            json.set("identity",getIdentity());
-         }else{
-            //need to have a value for upload
-            json.set("identity",host.getIdentity());
-         }
-
-         if(host.hasContainerId()){
-            json.set("container",host.getContainerId());
-         }
-         //this is painfully slow in vscode debugger :(
-         List<String> populated = Cmd.populateList(json,host.getDownload()).stream().filter(v->v!=null && !v.isBlank()).collect(Collectors.toUnmodifiableList());
-         if(Cmd.hasPatternReference(populated,StringUtil.PATTERN_PREFIX)){
-            return false;
-         }
-         StringBuffer sb = new StringBuffer();
-         boolean rtrn =  runSyncProcess(populated,"download",(line)->{
-            logger.debug(line);
-            sb.append(line);
-            sb.append(System.lineSeparator());
-         });
-         return rtrn;
       }
+       logger.info("Local.download({},{}:{})", path, host.getSafeString(), destination);
+       List<Host> hostChain = new ArrayList<>();
+       Host currentHost = host;
+       do {
+           hostChain.add(currentHost);
+       } while ( (currentHost = currentHost.getJumphost()) != null);
+       boolean isDirectory = new File(path).isDirectory();
+       Host previousHost = null;
+       String previousPath = path;
+       AbstractShell previousShell = null;
+       currentHost = host;
+       ScheduledThreadPoolExecutor stpe = new ScheduledThreadPoolExecutor(1);
+       boolean checkCount = true;
+       try {
+           AbstractShell currentShell = null;
+           do {
+               //if we first need to copy from container to baseOS
+               if(!currentHost.isLocal() && currentHost.isContainer()){
+                   Host remoteHost = currentHost.withoutContainer();
+                   currentShell = AbstractShell.getShell(
+                           remoteHost.getShortHostName()+"-download",
+                           remoteHost,
+                           stpe,
+                           new SecretFilter(),
+                           null
+                   );
+                   if(!(currentShell.isOpen() && currentShell.isReady())){
+                       logger.error("Cannot open shell to "+remoteHost.toString()+" for download: "+path);
+                       return false;
+                   }
+                   String remoteDestination = currentShell.shSync("mktemp -d");
+                   Json remoteJson = new Json();
+                   remoteJson.set("host",currentHost.toJson());
+                   remoteJson.set("source",previousPath);
+                   remoteJson.set("destination",remoteDestination/*+"/"*/);
+                   remoteJson.set("knownHost",hasKnownHosts()?getKnownHosts():false);
+                   if(currentHost.hasNonDefaultIdentity()){
+                       remoteJson.set("identity",currentHost.getIdentity());
+                   }else if (hasIdentity()){
+                       remoteJson.set("identity",getIdentity());
+                   }else{
+                       remoteJson.set("identity",currentHost.getIdentity());
+                   }
+
+                   if(currentHost.hasContainerId()){
+                       remoteJson.set("container",currentHost.getContainerId());
+                   }
+                   List<String> populated = Cmd.populateList(remoteJson,currentHost.getDownload()).stream().filter(v->v!=null && !v.isBlank()).collect(Collectors.toUnmodifiableList());
+                   String combined = ContainerShell.populateList(populated,remoteJson);
+                   if(Cmd.hasPatternReference(populated,StringUtil.PATTERN_PREFIX)){
+                       logger.error("failed to populate remote download pattern: "+populated.stream().collect(Collectors.joining(" "))+"\nhost: "+remoteHost);
+                       return false;
+                   }
+                   logger.debug("downloading {}:{} to {}:{}",currentHost.getSafeString(),previousPath,remoteHost,remoteDestination);
+                   String response = currentShell.shSync(combined);
+                   //todo validate response and check for errors
+                   //fixing podman cp issues with how folders are handled
+                   String remoteFileStr = currentShell.shSync("ls -c1 "+remoteDestination);
+                   List<String> remoteFiles = Arrays.asList(remoteFileStr.split(System.lineSeparator()));
+                   String suffix = remoteFiles.size() == 1 ? "/"+remoteFiles.get(0) + (previousPath.endsWith("/") ? "/" : ""): "/";
+                   remoteDestination = remoteDestination + suffix;
+
+                   if(previousShell!=null){
+                       response = previousShell.shSync("rm -rf "+previousPath);
+                       previousShell.close();
+                   }
+                   previousHost = currentHost;
+                   previousShell = currentShell;
+                   currentShell = null;
+                   currentHost = remoteHost;
+                   previousPath = remoteDestination;
+               }
+               String currentDestination = destination;
+               if(currentHost.hasJumpHost()){//if we need to make more file jumps
+                   currentShell = AbstractShell.getShell(
+                           currentHost.getJumphost().getShortHostName()+"-download",
+                           currentHost.getJumphost(),
+                           stpe,
+                           new SecretFilter(),
+                           null
+                   );
+                   if(!(currentShell.isOpen() && currentShell.isReady())){
+                       logger.error("Cannot open shell to "+currentHost.getJumphost().toString()+" for download: "+path);
+                       return false;
+                   }
+                   String newDestination = currentShell.shSync("mktemp -d");
+                   //File localFile = new File(destination);
+                   //Path remotePath = Path.of(newDestination,localFile.getName());
+                   currentDestination = newDestination+"/"; //remotePath.toString();
+               }
+               //now we copy to the currentHost
+               Json json = new Json();
+               json.set("host",currentHost.toJson());
+               json.set("source",previousPath);
+               json.set("isDirectory",isDirectory);
+               json.set("destination",currentDestination);
+               json.set("knownHost",hasKnownHosts()?getKnownHosts():false);
+               if(currentHost.hasNonDefaultIdentity()){
+                   json.set("identity",currentHost.getIdentity());
+               }else if (hasIdentity()){
+                   json.set("identity",getIdentity());
+               }else{
+                   json.set("identity",currentHost.getIdentity());
+               }
+               if(currentHost.hasContainerId()){
+                   json.set("container",currentHost.getContainerId());
+               }
+               List<String> populated = Cmd.populateList(json,currentHost.getDownload()).stream().filter(v->v!=null && !v.isBlank()).collect(Collectors.toUnmodifiableList());
+               if(Cmd.hasPatternReference(populated, StringUtil.PATTERN_PREFIX)){
+                   logger.error("failed to populate remote download pattern: "+populated.stream().collect(Collectors.joining(" "))+"\nhost: "+currentHost);
+                   return false;
+               }
+               logger.debug("downloading {}:{} to {}:{}",currentHost.getSafeString(),previousPath,"LOCAL",currentDestination);
+               if(currentShell == null){//local downloading
+                   StringBuilder sb = new StringBuilder();
+                   boolean ok = runSyncProcess(populated,"download",(line)->{
+                       sb.append(line);
+                       sb.append(System.lineSeparator());
+                       logger.debug(line);
+                   });
+                   if(!ok){
+                       return false;
+                   }
+               }else{
+                   String combined = ContainerShell.populateList(populated,json);
+                   String response = currentShell.shSync(combined);
+                   //todo validate response and check for errors
+               }
+               if(previousShell!=null){
+                   //cleanup the previous temp files if it is not the original host connection
+                   if(!previousShell.getHost().equals(host)){
+                   String response = previousShell.shSync("rm -rf "+previousPath);
+                   previousShell.close();
+                   }
+               }
+               previousHost = currentHost;
+               previousShell = currentShell;
+               currentShell = null;
+               previousPath = currentDestination;
+
+           } while ((currentHost = currentHost.getJumphost()) != null);
+       } finally {
+           stpe.shutdown();
+       }
+
+       return true;
+
+//      if (!host.isLocal() && host.hasContainerId()){
+//         logger.info("Local.download({}:{},{})", host.getSafeString(), path, destination);
+//         Host remoteHost = host.withoutContainer();
+//         ScheduledThreadPoolExecutor stpe = new ScheduledThreadPoolExecutor(1);
+//         AbstractShell downloadShell = AbstractShell.getShell(
+//            remoteHost.getShortHostName()+"-download",
+//            remoteHost,
+//            "",
+//            stpe,
+//            new SecretFilter(),
+//            null);
+//         //TODO this temp remomte directory should be created based on the host type
+//         String remoteDestination = downloadShell.shSync("mktemp -d");
+//         Json json = new Json();
+//         json.set("host",host.toJson());
+//         json.set("source",path);
+//         //need a tmp destination on the remoteHost
+//         json.set("destination",remoteDestination);
+//         json.set("knownHost",hasKnownHosts()?getKnownHosts():false);
+//          if(host.hasNonDefaultIdentity()){
+//              json.set("identity",host.getIdentity());
+//          }else if (hasIdentity()){
+//              json.set("identity",getIdentity());
+//          }else{
+//              //need to have a value for upload
+//              json.set("identity",host.getIdentity());
+//          }
+//
+//          if(host.hasContainerId()){
+//            json.set("container",host.getContainerId());
+//         }
+//         List<String> populated = Cmd.populateList(json,host.getDownload()).stream().filter(v->v!=null && !v.isBlank()).collect(Collectors.toUnmodifiableList());
+//         String mergedPopulated = populated.stream().collect(Collectors.joining(" "));
+//         if(mergedPopulated.contains(StringUtil.PATTERN_PREFIX)){
+//            logger.error("unable to fully populate download: "+mergedPopulated);
+//            return false;
+//         }
+//
+//         String mergeResponse = downloadShell.shSync(mergedPopulated);
+//         String remoteFileStr = downloadShell.shSync("ls -c1 "+remoteDestination);
+//         List<String> remoteFiles = Arrays.asList(remoteFileStr.split(System.lineSeparator()));
+//         //if there's only one file we need to directly target it
+//         //otherwise we download everything in the remote folder
+//         String suffix = remoteFiles.size() == 1 ? "/"+remoteFiles.get(0) + (path.endsWith("/") ? "/" : "") : "/";
+//         //at this point the files should exist on remoteDestination
+//         //adding the / to end of remoteDestination to transfer content not folder
+//         boolean rtrn = download(remoteDestination+suffix, destination, remoteHost);
+//         //at this point the files are local, we can delete the remote dir
+//         String remoteDeleteResp = downloadShell.shSync("rm -rf "+remoteDestination);
+//         downloadShell.close(false);
+//         stpe.shutdownNow();
+//         return rtrn;
+//      }else{
+//         logger.info("Local.download({}:{},{})", host.getSafeString(), path, destination);
+//         Json json = new Json();
+//         json.set("host",host.toJson());
+//         json.set("source",path);
+//         json.set("destination",destination);
+//         json.set("knownHost",hasKnownHosts()?getKnownHosts():false);
+//         if(host.hasNonDefaultIdentity()){
+//            json.set("identity",host.getIdentity());
+//         }else if (hasIdentity()){
+//            json.set("identity",getIdentity());
+//         }else{
+//            //need to have a value for upload
+//            json.set("identity",host.getIdentity());
+//         }
+//
+//         if(host.hasContainerId()){
+//            json.set("container",host.getContainerId());
+//         }
+//         //this is painfully slow in vscode debugger :(
+//         List<String> populated = Cmd.populateList(json,host.getDownload()).stream().filter(v->v!=null && !v.isBlank()).collect(Collectors.toUnmodifiableList());
+//         if(Cmd.hasPatternReference(populated,StringUtil.PATTERN_PREFIX)){
+//            return false;
+//         }
+//         StringBuffer sb = new StringBuffer();
+//         boolean rtrn =  runSyncProcess(populated,"download",(line)->{
+//            logger.debug(line);
+//            sb.append(line);
+//            sb.append(System.lineSeparator());
+//         });
+//         return rtrn;
+//      }
    }
 
    public long remoteFileSize(String path, Host host){

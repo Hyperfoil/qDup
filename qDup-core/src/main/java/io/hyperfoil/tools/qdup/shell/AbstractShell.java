@@ -5,7 +5,6 @@ import io.hyperfoil.tools.qdup.SecretFilter;
 import io.hyperfoil.tools.qdup.stream.MultiStream;
 import io.hyperfoil.tools.qdup.stream.SessionStreams;
 import io.hyperfoil.tools.yaup.AsciiArt;
-import org.apache.sshd.common.session.Session;
 import org.jboss.logging.Logger;
 
 import java.io.IOException;
@@ -233,7 +232,7 @@ public abstract class AbstractShell {
                     assert permits() == 1;
                 }
             };
-            addPrompt( getPrompt(getHost()) ,true);
+            addPrompt( getPrompt(getHost()) , getHost().isShell());
             if(getHost().hasPrompt()){ //TODO should we only add default prompt if host does NOT have a prompt?
                 addPrompt(getHost().getPrompt(), getHost().isShell());
             }
@@ -281,10 +280,11 @@ public abstract class AbstractShell {
             } else {
                 logger.errorf("failed to setup terminal streams for %s", host);
             }
-            statusUpdater.compareAndSet(this, Status.Connecting, Status.Ready);
-            sessionStreams.flush(); //to remove any motd that may be in the stream
-            sessionStreams.reset(); //to remove any motd that may be in the stream
-
+            if(commandStream!=null){
+                statusUpdater.compareAndSet(this, Status.Connecting, Status.Ready);
+                sessionStreams.flush(); //to remove any motd that may be in the stream
+                sessionStreams.reset(); //to remove any motd that may be in the stream
+            }
         } catch (IOException e) {
             logger.debugf("Exception while connecting to %s@%s \n%s", host.getUserName(), host.getHostName(), e.getMessage(), e);
         } finally {
@@ -309,7 +309,7 @@ public abstract class AbstractShell {
         return host.hasPrompt() ? host.getPrompt() : PROMPT;
     }
     void shConnecting(String command){
-        if(commandStream == null){
+        if(commandStream == null || !isOpen()){
             return;
         }
         Semaphore semaphore = new Semaphore(0);
@@ -319,8 +319,10 @@ public abstract class AbstractShell {
         };
         sh(command,false, consumer,null);
         try{
+            while(!semaphore.tryAcquire(2,TimeUnit.SECONDS) && isOpen()){
 
-            semaphore.acquire();
+            }
+            //semaphore.acquire();
         } catch (InterruptedException e) {
             logger.warn("interrupted waiting for response to: "+command);
             Thread.currentThread().interrupt();
@@ -413,13 +415,14 @@ public abstract class AbstractShell {
         sh(command,true,callback,prompt);
     }
     void sh(String command, boolean acquireLock, BiConsumer<String,String> callback, Map<String, String> prompt) {
+        if (command == null) {
+            return;
+        }
         command = command.replaceAll("[\r\n]+$", ""); //replace trailing newlines
         logger.tracef("%s sh: %s, lock: %s", getHost(), command, acquireLock);
         ShAction newAction = new ShAction(command,acquireLock,callback,prompt);
         lastCommand = command;
-        if (command == null || commandStream == null) {
-            return;
-        }
+
         if (acquireLock) {
             try {
                 shellLock.acquire();
@@ -563,7 +566,6 @@ public abstract class AbstractShell {
 
     public void addPrompt(String prompt,boolean isShell) {
         sessionStreams.addPrompt(prompt);
-
         isPromptShell.put(prompt,isShell);
     }
     public void removePrompt(String prompt) {
@@ -630,7 +632,6 @@ public abstract class AbstractShell {
         return Status.Ready.equals(status);
     }
     private boolean reconnect(){
-
         boolean rtrn = false;
         if(!isOpen() && (Status.Disconnected.equals(status) || Status.Initializing.equals(status)) ){
             int attempts = 0;
@@ -786,7 +787,10 @@ public abstract class AbstractShell {
                     if (shellLock.availablePermits() <= 0) {
                         logger.infof("%s closing but shell still locked %s", getHost(), getFilter().filter(lastCommand));
                     }
-                    shellLock.acquire();
+                    while(!shellLock.tryAcquire(2, TimeUnit.SECONDS) && isOpen()){
+
+                    }
+                    //shellLock.acquire();
                     if (permits() != 0) {
                         logger.error("ShSession " + getName() + " close.acquire --> permits==" + permits());
                         assert permits() == 0;

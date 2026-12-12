@@ -55,6 +55,8 @@ public class QueueDownloadTest extends SshTestBase {
                     download:
                     - scp
                     - "-q"
+                    - "-o"
+                    - "IdentitiesOnly=yes"
                     - "-i"
                     - KEY_PATH
                     - "-o"
@@ -83,7 +85,7 @@ public class QueueDownloadTest extends SshTestBase {
         assertFalse("runConfig errors:\n" + config.getErrorStrings().stream().collect(Collectors.joining("\n")), config.hasErrors());
         Dispatcher dispatcher = new Dispatcher();
         Run doit = new Run(tmpDir.toString(), config, dispatcher);
-
+        doit.ensureConsoleLogging();
         doit.run();
 
         State state = doit.getConfig().getState();
@@ -129,12 +131,6 @@ public class QueueDownloadTest extends SshTestBase {
 
         File uno = new File(tmpDir.toString() + "/"+host.getShortHostName()+"/uno.txt");
         File dos = new File(tmpDir.toString() + "/"+host.getShortHostName()+"/dos.txt");
-
-
-        for(File child : new File(tmpDir.toString()+"/"+host.getShortHostName()+"").listFiles()){
-            System.out.println("child "+child.getPath());
-        }
-
         assertTrue("uno should exist @ "+uno.getPath(),uno.exists());
         assertTrue("dos should exist @ "+dos.getPath(),dos.exists());
     }

@@ -1110,7 +1110,7 @@ public class RunTest extends SshTestBase {
          } catch (InterruptedException e) {
             //e.printStackTrace();
          }
-
+         //context.next("blah");
       }
       @Override
       public Cmd copy() {
@@ -1169,6 +1169,7 @@ public class RunTest extends SshTestBase {
       RunConfig config = builder.buildConfig(Parser.getInstance());
       Dispatcher dispatcher = new Dispatcher();
       Run doit = new Run(tmpDir.toString(), config, dispatcher);
+      doit.ensureConsoleLogging();
       doit.run();
 
       assertTrue("expect ran to be true",ran.get());

@@ -5,6 +5,7 @@ import io.hyperfoil.tools.qdup.config.RunConfig;
 import io.hyperfoil.tools.qdup.config.RunConfigBuilder;
 import io.hyperfoil.tools.qdup.config.yaml.Parser;
 import io.hyperfoil.tools.qdup.shell.SshShellTest;
+import io.hyperfoil.tools.qdup.stream.MultiStream;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
@@ -18,14 +19,11 @@ public class ZshShellTest extends SshTestBase {
     @BeforeClass
     public static void createContainer() {
         try {
-            setup(getPath("keys/qdup.pub"),getPath("keys/qdup"),"ZshDockerfile");
+            setup(getPath("keys/qdup.pub"),getPath("keys/qdup"),"ZshDockerfile","local/qdup-testcontainer-zsh");
         } catch (IOException e) {
             throw new RuntimeException(e);
         }
-
     }
-
-
 
     @Test
     public void test_zsh_shell(){
@@ -35,7 +33,7 @@ public class ZshShellTest extends SshTestBase {
                 """
                         scripts:
                           echo:
-                          - sh: echo "ran"
+                          - sh: whoami
                           - set-state: RUN.foo
                         hosts:
                           local: TARGET_HOST
@@ -53,6 +51,6 @@ public class ZshShellTest extends SshTestBase {
         State state = config.getState();
         Object found = state.get("foo");
         assertNotNull("foo should be set in state because the test ran\n" + state.tree(), found);
-        assertEquals("ran", found.toString());
+        assertEquals(MultiStream.printByteCharacters(found.toString().getBytes(),0,found.toString().length()),"root", found.toString());
     }
 }

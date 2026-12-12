@@ -22,6 +22,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedList;
 import java.util.List;
@@ -441,17 +442,27 @@ public class RunConfigBuilder {
       Map<Object, Object> map = getState().toMap();
       Map<String, Host> hostAliases = new HashMap<>();
 
-      for(String alias : hostDefinitions.keySet()){
-         HostDefinition definition = hostDefinitions.get(alias);
-         Host host = definition.toHost(getState());
-         if(host == null){
-            addError("failed to create host from "+definition);
-         }else {
+      //a host with a jump-host can only be created after its jump-host, hostDefinitions has no guaranteed order
+      //so keep retrying the definitions that could not be created until a pass makes no progress
+      Map<String, HostDefinition> pending = new LinkedHashMap<>(hostDefinitions);
+      boolean progress = true;
+      while(!pending.isEmpty() && progress){
+         progress = false;
+         for(Iterator<Map.Entry<String, HostDefinition>> iter = pending.entrySet().iterator(); iter.hasNext();){
+            Map.Entry<String, HostDefinition> entry = iter.next();
+            String alias = entry.getKey();
+            HostDefinition definition = entry.getValue();
+            Host host = definition.toHost(getState(),hostAliases::get);
+            if(host == null){
+               continue;//either invalid or waiting for its jump-host
+            }
+            iter.remove();
+            progress = true;
             host.setAlias(alias);
-            if(hasIdentity()){
+            if(hasIdentity() && !host.hasPassword()){
                host.setIdentity(getIdentity());
             }
-            if(hasPassphrase()){
+            if(hasPassphrase() && !host.hasPassword()){
                host.setPassphrase(getPassphrase());
             }
             host.populate(getState());//what about file_size that is populated when run?
@@ -464,6 +475,7 @@ public class RunConfigBuilder {
             }
          }
       }
+      pending.values().forEach(definition->addError("failed to create host from "+definition));
       //build map of all known hosts
       roleHosts.forEach((roleName, hostSet) -> {
          for (String hostShortname : hostSet) {

@@ -3,6 +3,7 @@ package io.hyperfoil.tools.qdup.config.yaml;
 import io.hyperfoil.tools.qdup.Host;
 
 import io.hyperfoil.tools.qdup.State;
+import io.hyperfoil.tools.yaup.json.Json;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
@@ -12,7 +13,9 @@ import org.yaml.snakeyaml.nodes.Tag;
 
 import io.hyperfoil.tools.yaup.yaml.OverloadConstructor;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.Assert.*;
 
@@ -32,7 +35,7 @@ public class HostDefinitionConstructTest {
 
     @Test
     public void string_ip_user(){
-        Host loaded = yaml.loadAs("userName@127.0.0.1",HostDefinition.class).toHost(new State(""));
+        Host loaded = yaml.loadAs("userName@127.0.0.1",HostDefinition.class).toHost(new State(""),null);
         assertNotNull("should load from string",loaded);
         assertEquals("username","userName",loaded.getUserName());
         assertEquals("hostname","127.0.0.1",loaded.getHostName());
@@ -41,7 +44,7 @@ public class HostDefinitionConstructTest {
 
     @Test
     public void string_host_user(){
-        Host loaded = yaml.loadAs("userName@hostName",HostDefinition.class).toHost(new State(""));
+        Host loaded = yaml.loadAs("userName@hostName",HostDefinition.class).toHost(new State(""),null);
         assertNotNull("should load from string",loaded);
         assertEquals("username","userName",loaded.getUserName());
         assertEquals("hostname","hostName",loaded.getHostName());
@@ -50,7 +53,7 @@ public class HostDefinitionConstructTest {
 
     @Test
     public void string_local(){
-        Host loaded = yaml.loadAs(Host.LOCAL,HostDefinition.class).toHost(new State(""));
+        Host loaded = yaml.loadAs(Host.LOCAL,HostDefinition.class).toHost(new State(""),null);
         assertNotNull("should load from string",loaded);
         assertTrue("host should be local",loaded.isLocal());
     }
@@ -58,7 +61,7 @@ public class HostDefinitionConstructTest {
     @Test
     public void string_local_container(){
         String container = "localhost:31337/foo/bar";
-        Host loaded = yaml.loadAs(Host.LOCAL+Host.CONTAINER_SEPARATOR+container,HostDefinition.class).toHost(new State(""));
+        Host loaded = yaml.loadAs(Host.LOCAL+Host.CONTAINER_SEPARATOR+container,HostDefinition.class).toHost(new State(""),null);
         assertNotNull("should load from string",loaded);
         assertTrue("host should be in a container",loaded.isContainer());
         assertTrue("host should be local",loaded.isLocal());
@@ -67,7 +70,7 @@ public class HostDefinitionConstructTest {
     @Test
     public void string_remote_container(){
         String container = "localhost:31337/foo/bar";
-        Host loaded = yaml.loadAs("user@host"+Host.CONTAINER_SEPARATOR+container,HostDefinition.class).toHost(new State(""));
+        Host loaded = yaml.loadAs("user@host"+Host.CONTAINER_SEPARATOR+container,HostDefinition.class).toHost(new State(""),null);
         assertNotNull("should load from string",loaded);
         assertTrue("host should be in a container",loaded.isContainer());
         assertFalse("host should not be local",loaded.isLocal());
@@ -77,7 +80,7 @@ public class HostDefinitionConstructTest {
     }
     @Test
     public void string_fulllyQualifiedHost_user(){
-        Host loaded = yaml.loadAs("userName@hostName.subdomain.domain.com",HostDefinition.class).toHost(new State(""));
+        Host loaded = yaml.loadAs("userName@hostName.subdomain.domain.com",HostDefinition.class).toHost(new State(""),null);
         assertNotNull("should load from string",loaded);
         assertEquals("username","userName",loaded.getUserName());
         assertEquals("hostname","hostName.subdomain.domain.com",loaded.getHostName());
@@ -87,7 +90,7 @@ public class HostDefinitionConstructTest {
     public void map_with_download(){
         HostDefinition definition = yaml.loadAs("username: userName\nhostname: hostName.subdomain.domain.com\ndownload:\n - scp\n - \"-r\"\n - ${{source}}\n - ${{destination}}",HostDefinition.class);
         assertFalse(definition.isOneLine());
-        Host host = definition.toHost(new State(""));
+        Host host = definition.toHost(new State(""),null);
         List<String> download = host.getDownload();
         assertEquals("expect two entries on download",4,download.size());
         assertEquals("download[0]: "+download,"scp",download.get(0));
@@ -101,7 +104,7 @@ public class HostDefinitionConstructTest {
         username: userName
         hostname: hostName.subdomain.domain.com
         identity: foo
-        """,HostDefinition.class).toHost(new State(""));
+        """,HostDefinition.class).toHost(new State(""),null);
         assertNotNull("should load from map",loaded);
         assertEquals("username","userName",loaded.getUserName());
         assertEquals("hostname","hostName.subdomain.domain.com",loaded.getHostName());
@@ -115,7 +118,7 @@ public class HostDefinitionConstructTest {
         hostname: hostName.subdomain.domain.com
         prompt: foo
         is-shell: true
-        """.replaceAll("is-shell",HostDefinition.IS_SHELL),HostDefinition.class).toHost(new State(""));
+        """.replaceAll("is-shell",HostDefinition.IS_SHELL),HostDefinition.class).toHost(new State(""),null);
         assertNotNull("should load from map",loaded);
         assertEquals("username","userName",loaded.getUserName());
         assertEquals("hostname","hostName.subdomain.domain.com",loaded.getHostName());
@@ -125,7 +128,7 @@ public class HostDefinitionConstructTest {
     }
     @Test
     public void map_username_hostname_port_password(){
-        Host loaded = yaml.loadAs("username: userName\nhostname: hostName.subdomain.domain.com\nport: 2222\npassword: foo",HostDefinition.class).toHost(new State(""));
+        Host loaded = yaml.loadAs("username: userName\nhostname: hostName.subdomain.domain.com\nport: 2222\npassword: foo",HostDefinition.class).toHost(new State(""),null);
         assertNotNull("should load from map",loaded);
         assertEquals("username","userName",loaded.getUserName());
         assertEquals("hostname","hostName.subdomain.domain.com",loaded.getHostName());
@@ -133,6 +136,32 @@ public class HostDefinitionConstructTest {
     }
     @Test(expected = YAMLException.class)
     public void map_extra_keys(){
-        Host loaded = yaml.loadAs("username: userName\nhostname: hostName.subdomain.domain.com\nFAKE: 22",HostDefinition.class).toHost(new State(""));
+        Host loaded = yaml.loadAs("username: userName\nhostname: hostName.subdomain.domain.com\nFAKE: 22",HostDefinition.class).toHost(new State(""),null);
     }
+
+    @Test
+    public void jumphost_alias(){
+        Map<String,Host> hosts = new HashMap<>();
+        Host jump = Host.parse("user@jumphost:2222");
+        jump.setAlias("jumphost");
+        hosts.put(jump.getAlias(),jump);
+
+        Host loaded = yaml.loadAs("""
+        username: foo
+        hostname: server
+        jump-host: jumphost
+        """,HostDefinition.class).toHost(new State(""),hosts::get);
+        assertNotNull("should load from map",loaded);
+        assertTrue(loaded.hasJumpHost());
+        assertNotNull(loaded.getJumphost());
+        assertEquals(jump,loaded.getJumphost());
+
+        Json fromLoaded = loaded.toJson(false);
+
+        assertTrue(fromLoaded.has(HostDefinition.JUMP_HOST));
+        assertEquals(jump.getAlias(),fromLoaded.get(HostDefinition.JUMP_HOST));
+    }
+
+
+
 }

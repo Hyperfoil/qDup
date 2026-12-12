@@ -825,5 +825,92 @@ public class RunConfigBuilderTest extends SshTestBase {
         assertTrue("watcher should have abort as child",watcher.getNext().toString().contains("abort"));
     }
 
+    @Test
+    public void jumphost_oneline(){
+        Parser parser = Parser.getInstance();
+        RunConfigBuilder builder = getBuilder();
+        builder.loadYaml(parser.loadFile("jumphost_nesting",
+                """
+                hosts:
+                  alpha:
+                    username: me
+                    hostname: first
+                    port: 22
+                    jump-host: jump@jumphost:22
+                scripts:
+                  firstScript: #comment
+                  - sh: do smomething
+                    watch:
+                    - regex: .*
+                      then:
+                      - abort: message true
+                roles:
+                  doit:
+                    hosts:
+                    - alpha
+                    setup-scripts:
+                    - firstScript
+                """
+        ));
+        RunConfig config = builder.buildConfig(parser);
+        assertFalse("unexpected errors:\n"+config.getErrors().stream().map(Objects::toString).collect(Collectors.joining("\n")),config.hasErrors());
 
+        Set<Host> used = config.getAllHostsInRoles();
+        assertEquals(1,used.size());
+        Host h = used.iterator().next();
+        assertNotNull(h);
+        assertTrue(h.hasJumpHost());
+        assertFalse(h.getJumphost().hasAlias());
+        assertEquals("jump",h.getJumphost().getUserName());
+        assertEquals("jumphost",h.getJumphost().getHostName());
+    }
+
+    @Test
+    public void jumphost_nesting(){
+        Parser parser = Parser.getInstance();
+        RunConfigBuilder builder = getBuilder();
+        builder.loadYaml(parser.loadFile("jumphost_nesting",
+                """
+                hosts:
+                  jump: user@jumphost
+                  alpha:
+                    username: me
+                    hostname: first
+                    port: 22
+                    jump-host: jump
+                  bravo:
+                    username: me
+                    hostname: second
+                    port: 22
+                    jump-host: alpha
+                scripts:
+                  firstScript: #comment
+                  - sh: do smomething
+                    watch:
+                    - regex: .*
+                      then:
+                      - abort: message true
+                roles:
+                  doit:
+                    hosts:
+                    - bravo
+                    setup-scripts:
+                    - firstScript
+                """
+        ));
+        RunConfig config = builder.buildConfig(parser);
+        assertFalse("unexpected errors:\n"+config.getErrors().stream().map(Objects::toString).collect(Collectors.joining("\n")),config.hasErrors());
+
+        Set<Host> used = config.getAllHostsInRoles();
+        assertEquals(1,used.size());
+        Host h = used.iterator().next();
+        assertNotNull(h);
+        assertTrue(h.hasJumpHost());
+        assertTrue(h.getJumphost().hasAlias());
+        assertEquals("alpha",h.getJumphost().getAlias());
+        Host a = h.getJumphost();
+        assertTrue(a.hasJumpHost());
+        assertTrue(a.getJumphost().hasAlias());
+        assertEquals("jump",a.getJumphost().getAlias());
+    }
 }

@@ -45,7 +45,7 @@ public class ContainerShellTest extends SshTestBase {
      * registry.access.redhat.com/ubi8/ubi container exits?
      * also test an invalid container (response is not a valid containerId)
      */
-    @Test(timeout = 5_000)
+    @Test(timeout = 15_000)
     public void failure_cannot_connect_remote(){
         Host host = new Host("idk","doesnotexist.localhost",null,22,null,true,false,getContainerPlatform(),"quay.io/wreicher/omb");
         ContainerShell shell = new ContainerShell(

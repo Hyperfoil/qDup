@@ -24,7 +24,7 @@ public class ContainerShell extends AbstractShell{
     podman-attach
  */
 
-    private static final String GET_HOST_OR_CONTAINER_ID = "cat /proc/1/sched | head -n 1";
+    public static final String GET_HOST_OR_CONTAINER_ID = "cat /proc/1/sched | head -n 1";
 
     private AbstractShell shell;
     private String containerId = null;
@@ -37,9 +37,19 @@ public class ContainerShell extends AbstractShell{
     public static String populateList(List<String> toPopulate, Json variables){
         Json toUse = variables.clone();
         toUse.set(HostDefinition.QDUP_PROMPT_VARIABLE,AbstractShell.PROMPT);
-        List<String> populated = Cmd.populateList(toUse,toPopulate);
-        String populatedCommand = populated.stream().filter(v->v!=null && !v.isBlank()).collect(Collectors.joining(" "));
-        return populatedCommand;
+        List<String> populated = Cmd.populateList(toUse,toPopulate).stream().filter(v->v!=null && !v.isBlank()).collect(Collectors.toList());
+        if(populated.size() == 1){
+            return populated.get(0);
+        }else{
+            return populated.stream().map(str->{
+                if(str.indexOf(" ") > -1 && !StringUtil.isQuoted(str)){
+                    return StringUtil.quote(str,"'");
+                }else{
+                    return str;
+                }
+            })
+            .collect(Collectors.joining(" "));
+        }
     }
 
     @Override
@@ -131,11 +141,7 @@ public class ContainerShell extends AbstractShell{
         if(getHost().hasPassphrase()){
             subHost.setPassphrase(getHost().getPassphrase());
         }
-        if(getHost().isLocal()){
-            shell = new LocalShell(getName()+"-sub-shell",subHost,setupCommand,executor,getFilter(),tracePath);
-        } else {
-            shell = new SshShell(getName()+"-sub-shell",subHost,setupCommand,executor,getFilter(),tracePath);
-        }
+        shell = AbstractShell.getShell(getName()+"-sub-shell",subHost,setupCommand,executor,getFilter(),tracePath);
         boolean connected = shell.connect();
         if(!connected){
             logger.errorf("failed to connect %s shell for container to %s",getHost().isLocal() ? "local" : "remote", getHost().getSafeString());

@@ -22,6 +22,7 @@
             <artifactId>testcontainers</artifactId>
             <scope>test</scope>
         </dependency>
+<!--
         <dependency>
             <groupId>org.apache.sshd</groupId>
             <artifactId>sshd-core</artifactId>
@@ -30,10 +31,11 @@
             <groupId>org.apache.sshd</groupId>
             <artifactId>sshd-common</artifactId>
         </dependency>
-        <dependency>
+-->
+<!--        <dependency>
             <groupId>net.i2p.crypto</groupId>
             <artifactId>eddsa</artifactId>
-        </dependency>
+        </dependency>-->
         <dependency>
             <groupId>io.hyperfoil.tools</groupId>
             <artifactId>yaup-core</artifactId>

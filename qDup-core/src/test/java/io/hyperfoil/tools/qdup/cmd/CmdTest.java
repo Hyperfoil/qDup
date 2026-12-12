@@ -37,7 +37,7 @@ public class CmdTest extends SshTestBase {
                "${{=missing ? ${{found}} : 'nope'}}"
        );
        List<String> result = Cmd.populateList(json,toPopulate);
-       System.out.println(result);
+       assertTrue("result should contain nope:"+result,result.contains("nope"));
    }
 
    @Test
@@ -568,15 +568,6 @@ public class CmdTest extends SshTestBase {
        assertNotNull("foo script should exist",foo);
        Cmd first = foo.getNext();
        assertNotNull("first should exist",first);
-       Cmd firstJson =  first.getNext();
-       Cmd secondjson = firstJson.getSkip();
-       System.out.println("second json = "+secondjson);
-
-       System.out.println("previous = "+secondjson.getPrevious());
-       System.out.println("inputSource = "+secondjson.getInputSource());
-
-
-
    }
 
    @Test

@@ -132,7 +132,6 @@ class QDupTest {
         configPath.toFile().deleteOnExit();
         LaunchResult result = launcher.launch("--fullPath","/tmp","--identity",getIdentity(),"-S","VERSION=3.20",configPath.toString());
         assertEquals(0,result.exitCode());
-        System.out.println(result.getErrorOutput());
 
         File runJson = new File("/tmp/run.json");
         assertTrue(runJson.exists());
@@ -363,6 +362,39 @@ class QDupTest {
                     - sh: echo 'lost'
                 hosts:
                   target: HOST_TARGET
+                roles:
+                  test:
+                    hosts:
+                    - target
+                    run-scripts:
+                    - doit
+                """.replaceAll("HOST_TARGET",getHost().toString()));
+        configPath.toFile().deleteOnExit();
+        LaunchResult result = launcher.launch("-Y","--identity",getIdentity(),configPath.toString());
+        assertEquals(0,result.exitCode());
+        assertNotNull(result.getOutput());
+
+
+
+    }
+    @Test
+    public void yaml_with_jumphost(QuarkusMainLauncher launcher) throws IOException {
+        Path configPath = Files.writeString(File.createTempFile("qdup",".yaml").toPath(),
+                """
+                scripts:
+                  doit:
+                  - sh: cat log
+                  - regex: foo
+                    then:
+                    - sh: echo 'found'
+                    else:
+                    - sh: echo 'lost'
+                hosts:
+                  jumphost: HOST_TARGET
+                  target:
+                    username: foo
+                    hostname: example
+                    jump-host: jumphost
                 roles:
                   test:
                     hosts:

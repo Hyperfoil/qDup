@@ -756,7 +756,7 @@ public class Run implements Runnable, DispatchObserver {
             final Role role = config.getRole(roleName);
             if(!role.getSetup().isEmpty()){
                //final Script setup = new Script(roleName+"-setup");
-                final Script setup = new Script("setup");
+               final Script setup = new Script("setup");
                setup.then(new RoleEnv(role,true));
                role.getSetup().forEach(cmd->{
                    setup.then(cmd);

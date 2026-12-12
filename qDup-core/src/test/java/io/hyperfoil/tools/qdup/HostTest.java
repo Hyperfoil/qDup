@@ -87,5 +87,13 @@ public class HostTest {
       assertEquals("quay.io/foo/bar",h.getDefinedContainer());
    }
 
+   @Test
+   public void withoutContainer_changes_upload(){
+       Host h = Host.parse("foo@bar"+Host.CONTAINER_SEPARATOR+"quay.io/foo/bar");
+       assertTrue("host should be containered: "+h.toString(),h.isContainer());
+       Host b = h.withoutContainer();
+       assertFalse("host should not have a container: "+b.toString(),b.isContainer());
+       assertNotEquals("non-container host should have different upload",h.getUpload(),b.getUpload());
+   }
 
 }

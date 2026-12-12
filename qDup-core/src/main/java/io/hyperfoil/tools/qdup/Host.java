@@ -63,15 +63,29 @@ public class Host {
     public static final List<String> LOCAL_LINUX_DOWNLOAD = Arrays.asList("cp","-r","${{='${{source}}'.endsWith('/') ? '${{source}}'+'.' : '${{source}}'}}","${{destination}}");
     public static final List<String> LOCAL_LINUX_FILE_SIZE = Arrays.asList("du","-cb","${{source}}","|","grep","total","|","cut","-d","\t","-f1");
 
-    private static final List<String> SSH_FILE_PASS = List.of("${{=host.password ? `/usr/bin/sshpass` : \"\"}}","${{=host.password ? `-p` : \"\"}}","${{=host.password ? `${host.password}` : \"\"}}");
+    private static final List<String> SSH_FILE_PASS = List.of(
+            "${{=host.password ? `/usr/bin/sshpass` : \"\"}}","${{=host.password ? `-p` : \"\"}}","${{=host.password ? `${host.password}` : \"\"}}",
+            "${{=host.passphrase ? `/usr/bin/sshpass` : \"\"}}","${{=host.passphrase ? `-P` : \"\"}}","${{=host.passphrase ? `passphrase` : \"\"}}","${{=host.passphrase ? `-p` : \"\"}}","${{=host.passphrase ? `${host.passphrase}` : \"\"}}"
+            );
+    private static final List<String> SSH = List.of(
+            "/usr/bin/ssh",
+            "-o IdentityAgent=none",
+            "${{=knownHost ? '-o UserKnownHostsFile=\"${{knownHost}}\"' : '-o UserKnownHostsFile=/dev/null -o LogLevel=ERROR'}}",
+            "${{=host.password ? `-o PubkeyAuthentication=no`:''}}",
+            "${{=host.password ?  `-o PreferredAuthentications=password` : ''}}",
+            "${{=identity ? '-i \"${{identity:}}\"' : \"\"}}",
+            "${{=identity ? '-o IdentitiesOnly=yes': \"\"}}",
+            "${{=host.port ? `-p ${{host.port}}` : ''}}",
+            "-o StrictHostKeyChecking=no"
+    );
     private static final String SSH_OPTS =
-        "/usr/bin/ssh " +
-        "-o IdentityAgent=none " +
-        "${{=knownHost ? '-o UserKnownHostsFile=\"${{knownHost}}\"' : '-o UserKnownHostsFile=/dev/null -o LogLevel=ERROR'}} " +
-        "${{=host.password ? `-o PubkeyAuthentication=no -o PreferredAuthentications=password ` : ''}} " +
-        "${{=identity ? '-i \"${{identity}}\" -o IdentitiesOnly=yes ' : \"\"}} " +
-        "${{=host.port ? `-p ${{host.port}} ` : ''}} " +
-        "-o StrictHostKeyChecking=no";
+            String.join(" ", SSH);
+
+    public static final List<String> LINUX_SSH = Stream.concat(
+            SSH_FILE_PASS.stream(),
+            SSH.stream()
+    ).toList();
+
     public static final List<String> SSH_UPLOAD = Stream.concat(
             SSH_FILE_PASS.stream(),
             Stream.of(
@@ -214,6 +228,7 @@ public class Host {
     private String identity = RunConfigBuilder.DEFAULT_IDENTITY;
     private String passphrase = RunConfigBuilder.DEFAULT_PASSPHRASE;
     private String ps2;
+    private Host jumphost;
 
     //settings for containers
     private String platform;//currently only podman, eventually docker, oc, kubernetes
@@ -253,7 +268,7 @@ public class Host {
     public Host(String userName,String hostName,int port){
         this(userName,hostName,null,port,NO_PROMPT,true,LOCAL.equals(hostName),null,null);
     }
-    public Host(String userName,String hostName,String password,int port){this(userName, hostName,password,port,NO_PROMPT,true,false,"","");}
+    public Host(String userName,String hostName,String password,int port){this(userName, hostName,password,port,NO_PROMPT,true,false,null,null);}
     public Host(String userName,String hostName,String password,int port,String prompt,boolean isShell,boolean isLocal,String platform,String container){
         this.userName = userName;
         this.hostName = hostName;
@@ -370,11 +385,20 @@ public class Host {
         json.remove(HostDefinition.CONTAINER);
         json.remove(HostDefinition.CONTAINER_ID);
         HostDefinition definition = new HostDefinition(json);
-        Host rtrn =definition.toHost(null);
+        Host rtrn =definition.toHost(null,null);
         if(hasAlias()){
             rtrn.setAlias(getAlias());
         }
+        if(hasJumpHost()){
+            rtrn.setJumpHost(getJumphost());
+        }
         return rtrn;
+    }
+
+    public boolean hasJumpHost(){return jumphost!=null;}
+    public Host getJumphost(){return jumphost;}
+    public void setJumpHost(Host jumphost){
+        this.jumphost = jumphost;
     }
 
     public boolean hasPS2(){return !NO_PS2.equals(ps2);}
@@ -410,7 +434,12 @@ public class Host {
         if((isContainer() || isLocal()) &&  ! (hasConnectShell() || hasRestartConnectedContainer())){
             rtrn = addError(errors,"host cannot connect without a "+HostDefinition.CONNECT_SHELL+" or "+HostDefinition.RESTART_CONNECTED_CONTAINER +"command "+this);
         }
-
+        if(isLocal() && hasJumpHost()){
+            rtrn = addError(errors,"local host cannot use a jump-host: "+this.getSafeString());
+        }
+        if(hasPassword() && (hasNonDefaultIdentity() || hasPassphrase())){
+            rtrn = addError(errors,"host has password and identity configuration: "+this.getSafeString());
+        }
 
         return rtrn;
     }
@@ -661,9 +690,10 @@ public class Host {
         if(hasNonDefaultIdentity()){
             rtrn.set("identity",getIdentity());
         }
-        if(!isShell()){
-            rtrn.set("shShell",false);
+        if(hasPassphrase()){
+            rtrn.set("passphrase",getPassphrase());
         }
+        rtrn.set(HostDefinition.IS_SHELL,isShell());
         if(isContainer()){
             rtrn.set("platform",platform);
             if(hasContainerId()){
@@ -678,7 +708,14 @@ public class Host {
             rtrn.set("alias",getAlias());
         }
         if(hasNonDefaultPS2()){
-            rtrn.set("ps2",getPS2());
+            rtrn.set(HostDefinition.PS2,getPS2());
+        }
+        if(hasJumpHost()){
+            if(jumphost.hasAlias()) {
+                rtrn.set(HostDefinition.JUMP_HOST, jumphost.getAlias());
+            }else{
+                rtrn.set(HostDefinition.JUMP_HOST, jumphost.toJson(safe));
+            }
         }
         return rtrn;
     }

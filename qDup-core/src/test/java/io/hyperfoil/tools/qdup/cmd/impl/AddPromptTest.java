@@ -53,8 +53,6 @@ public class AddPromptTest extends SshTestBase {
         State state = doit.getConfig().getState();
         assertTrue(state.has("output"));
         Object output= state.get("output");
-        System.out.println(output);
-
         dispatcher.shutdown();
     }
 

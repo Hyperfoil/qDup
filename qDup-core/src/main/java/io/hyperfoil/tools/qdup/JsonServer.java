@@ -190,13 +190,15 @@ public class JsonServer implements RunObserver, ContextObserver {
     public void start(){
         Thread scannerThread = new Thread(()->{
             if(System.console()!=null){
-                Scanner scanner = new Scanner(System.in);
-                while(true) {
-                    if (scanner.hasNextLine()) {
-                        String line = scanner.nextLine();
-                        resumePhaser.arriveAndAwaitAdvance();
+                try(Scanner scanner = new Scanner(System.in)){
+                    while(true) {
+                        if (scanner.hasNextLine()) {
+                            String line = scanner.nextLine();
+                            //todo read line for user input?
+                            resumePhaser.arriveAndAwaitAdvance();
+                        }
                     }
-                }
+                }    
             }
         });
         scannerThread.setDaemon(true);//so it does not prevent the jvm from exiting

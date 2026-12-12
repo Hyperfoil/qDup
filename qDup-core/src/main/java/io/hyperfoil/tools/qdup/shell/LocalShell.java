@@ -189,11 +189,12 @@ public class LocalShell extends AbstractShell{
         if(shellProcess!=null){
             long pid = shellProcess.pid();
             try{
-                Runtime.getRuntime().exec("kill -9 " + pid);
+//                Runtime.getRuntime().exec("kill -9 " + pid);
                 //Runtime.getRuntime().exec("bg "+chld.pid());
+                shellProcess.destroyForcibly();
                 shellProcess.waitFor(1, TimeUnit.SECONDS);
-            } catch (IOException e) {
-                logger.error(getName()+" error while trying to stop shell process",e);
+/*            } catch (IOException e) {
+                logger.error(getName()+" error while trying to stop shell process",e);*/
             } catch (InterruptedException e) {
                 logger.error(getName()+" error while waiting for shell to stop",e);
             }

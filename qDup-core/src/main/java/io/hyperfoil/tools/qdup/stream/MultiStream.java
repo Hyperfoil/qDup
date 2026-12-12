@@ -37,6 +37,8 @@ public class MultiStream extends OutputStream{
                 String byteValue = ""+v;
                 String charValue = "";
                 switch (v){
+                    case 8: charValue = "BS";
+                        break;
                     case 10: charValue = "'\\n'";
                         break;
                     case 13: charValue = "'\\r'";

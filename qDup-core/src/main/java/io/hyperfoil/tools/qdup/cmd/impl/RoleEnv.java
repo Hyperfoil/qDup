@@ -30,22 +30,26 @@ public class RoleEnv extends Cmd {
 
     @Override
     public void run(String input, Context context) {
-        int delay = context.getShell().getDelay();
-        context.getShell().setDelay(SuffixStream.DEFAULT_DELAY);
-        String env = context.getShell().shSync("env");
-        context.getShell().setDelay(delay);
-        Host host = context.getShell().getHost();
-        if(isStart){
-            if(!role.hasEnvironment(host)){
-                role.addEnv(host,new Env());
+        if(context.getHost().isShell()) {
+            int delay = context.getShell().getDelay();
+            context.getShell().setDelay(SuffixStream.DEFAULT_DELAY);
+            String env = context.getShell().shSync("env");
+            context.getShell().setDelay(delay);
+            Host host = context.getShell().getHost();
+            if (isStart) {
+                if (!role.hasEnvironment(host)) {
+                    role.addEnv(host, new Env());
+                }
+                role.getEnv(host).loadBefore(env);
+            } else {
+                if (role.hasEnvironment(host)) {
+                    role.getEnv(host).loadAfter(env);
+                } else {
+                    //TODO log error trying to set after without before
+                }
             }
-            role.getEnv(host).loadBefore(env);
         }else{
-            if(role.hasEnvironment(host)){
-                role.getEnv(host).loadAfter(env);
-            }else{
-                //TODO log error trying to set after without before
-            }
+            logger.debug("skipping env on non shell connection");
         }
         context.next(input);
     }

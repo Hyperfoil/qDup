@@ -89,8 +89,6 @@ public class ParseCmdTest extends SshTestBase {
         assertNotNull(found);
         assertTrue("state should contain foo: "+found,found.contains("foo"));
         assertTrue("state should contain bar: "+found,found.contains("bar"));
-        System.out.println(state.get("data"));
-
     }
     public void parser_just_a_string(){
         Parser parser = Parser.getInstance();
@@ -128,7 +126,5 @@ public class ParseCmdTest extends SshTestBase {
         assertNotNull(found);
         assertTrue("state should contain foo: "+found,found.contains("foo"));
         assertTrue("state should contain bar: "+found,found.contains("bar"));
-        System.out.println(state.get("data"));
-
     }
 }

@@ -216,6 +216,25 @@ public class EscapeFilteredStreamTest {
     }
 
     @Test
+    public void filter_zsh_echo_ran(){
+        // \e]2;echo "ran"\e]1;echoran\r\n\e[1m\e[7m#\e[27m\e[1m\e[0m
+        String input = new String(new byte[]{ 27, 93, 50, 59,101, 99,104,111, 32, 34,114, 97,110, 34,  7,  27, 93, 49, 59,101, 99,104,111,  7,114, 97,110,  13,  10,  27, 91, 49,109,  27, 91, 55,109, 35,  27, 91, 50, 55,109,  27, 91, 49,109,  27, 91, 48,109, 32, 32});
+        String output = filter(input);
+        assertEquals("ran\r\n  ",output);
+    }
+
+    @Test
+    public void filter_zsh_osc2_osc1_whoami(){
+        /*
+        bytes=[  27, 93, 50, 59,119,104,111, 97,109,105,  7,  27, 93, 49, 59,119,104,111, 97,109,105,  7]
+        chars=['\e',']','2',';','w','h','o','a','m','i','','\e',']','1',';','w','h','o','a','m','i','']
+        indxs=[   0,  1,  2,  3,  4,  5,  6,  7,  8,  9, 10,  11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]
+         */
+        String input = new String(new byte[]{27, 93, 50, 59,119,104,111, 97,109,105,  7,  27, 93, 49, 59,119,104,111, 97,109,105,  7});
+        String output = filter(input);
+    }
+
+    @Test
     public void filter_tres(){
         String input = "uno\r\ndos\r\ntres\n";
         String output = filter(input);
@@ -334,7 +353,28 @@ public class EscapeFilteredStreamTest {
         stream.write("a".getBytes());
         output =  new String(outputStream.toByteArray());
         assertEquals("should see a","a",output);
-
+    }
+    @Test
+    public void write_osc2_separte_writes() throws IOException {
+        ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
+        EscapeFilteredStream stream = new EscapeFilteredStream();
+        stream.addStream("baos",outputStream);
+        stream.write(EscapeFilteredStream.OSC_2_PREFIX);
+        stream.write("foo\r\n".getBytes());
+        stream.write(EscapeFilteredStream.OSC_2_SUFFIX);
+        String output =  new String(outputStream.toByteArray());
+        assertEquals("nothing should have written so far","",output);
+    }
+    @Test
+    public void write_osc1_separte_writes() throws IOException {
+        ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
+        EscapeFilteredStream stream = new EscapeFilteredStream();
+        stream.addStream("baos",outputStream);
+        stream.write(EscapeFilteredStream.OSC_1_PREFIX);
+        stream.write("foo\r\n".getBytes());
+        stream.write(EscapeFilteredStream.OSC_1_SUFFIX);
+        String output =  new String(outputStream.toByteArray());
+        assertEquals("nothing should have written so far","",output);
     }
 
     @Test
@@ -358,6 +398,22 @@ public class EscapeFilteredStreamTest {
         assertFalse(fs.isCompleteEscapeSequence(b,0,15));
 
     }
+    @Test
+    public void escapeLength_ocs2(){
+        String input;
+        input = new String(new byte[]{ 27, 93, 50, 59,101, 99,104,111, 32, 34,114, 97,110, 34,  7,  27, 93, 49, 59,101, 99,104,111,  7,114, 97,110,  13,  10,  27, 91, 49,109,  27, 91, 55,109, 35,  27, 91, 50, 55,109,  27, 91, 49,109,  27, 91, 48,109, 32, 32});
+        assertEquals(15,new EscapeFilteredStream().escapeLength(input.getBytes(),0,input.getBytes().length));
+        input = new String(new byte[]{ 27, 93, 50, 59,101, 99});
+        assertEquals(6,new EscapeFilteredStream().escapeLength(input.getBytes(),0,input.getBytes().length));
+    }
+
+    @Test
+    public void escapeLength_ocs1_after_osc2(){
+        byte[] input = new byte[]{27, 93, 50, 59,119,104,111, 97,109,105,  7,  27, 93, 49, 59,119,104,111, 97,109,105, 7};
+        int length = new EscapeFilteredStream().escapeLength(input,11,input.length-11);
+        assertEquals("should match 11 characters to end of input",11,length);
+    }
+
     @Test
     public void escapeLength_osc3008() {
         String input;
@@ -388,6 +444,10 @@ public class EscapeFilteredStreamTest {
         assertEquals("partial match header digit",3,fs.escapeLength(input.getBytes(),0,input.getBytes().length));
         input = "\u001b[0;";
         assertEquals("partial match ;",4,fs.escapeLength(input.getBytes(),0,input.getBytes().length));
+        input = "\u001b[2;";
+        assertEquals("partial match ; OCS2 set title",4,fs.escapeLength(input.getBytes(),0,input.getBytes().length));
+        input = "\u001b[1;";
+        assertEquals("partial match ; OCS1 set tab",4,fs.escapeLength(input.getBytes(),0,input.getBytes().length));
         input = "\u001b[0;1";
         assertEquals("partial match ; digit",5,fs.escapeLength(input.getBytes(),0,input.getBytes().length));
         input = "\u001b[0m";

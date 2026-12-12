@@ -1,7 +1,7 @@
 FROM registry.fedoraproject.org/fedora:latest
 
 RUN dnf -y update; yum -y reinstall shadow-utils; \
-yum -y install podman fuse-overlayfs  openssh-server openssh-clients rsync sudo curl --exclude container-selinux; \
+yum -y install sshpass podman fuse-overlayfs  openssh-server openssh-clients rsync sudo curl --exclude container-selinux; \
 rm -rf /var/cache /var/log/dnf* /var/log/yum.*
 
 RUN useradd podman; \

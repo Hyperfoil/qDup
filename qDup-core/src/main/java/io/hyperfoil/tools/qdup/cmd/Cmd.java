@@ -542,20 +542,23 @@ public abstract class Cmd {
 
    public static List<String> populateList(Json json,List<String> list){
       JsonMap map = new JsonMap(json);
-      return list.stream().map(v->{
-         String rtrn = v;
-         try {
-            rtrn = StringUtil.populatePattern(v,map);//,StringUtil.PATTERN_PREFIX,"__",StringUtil.PATTERN_SUFFIX,StringUtil.PATTERN_JAVASCRIPT_PREFIX);
-            if(v!=null & v.contains(StringUtil.PATTERN_PREFIX) && (rtrn == null || rtrn.isBlank())){
-               rtrn = null;
-            }
-         } catch (PopulatePatternException e){
-               rtrn = e.getResult();
-         } catch (Throwable t){
-            t.printStackTrace();
-         }
-         return rtrn;
-      }).filter(v->v!=null).collect(Collectors.toUnmodifiableList());
+      ArrayList<String> rtrn = new ArrayList<>();
+      for(String entry : list){
+          String value = entry;
+          try {
+              value = StringUtil.populatePattern(value,map);
+              if(value!=null && value.contains(StringUtil.PATTERN_PREFIX) && (value == null || value.isBlank())){
+                  value = null;
+              }
+          }catch (PopulatePatternException e) {
+              value = e.getResult();
+          }catch (Throwable t){
+          }
+          if(value!=null && !value.isEmpty()) {
+              rtrn.add(value);
+          }
+      }
+      return Collections.unmodifiableList(rtrn);
    }
    public static boolean hasPatternReference(List<String> list,String prefix){
       return list.stream().anyMatch(v->v.contains(prefix));

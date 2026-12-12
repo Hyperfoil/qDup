@@ -100,7 +100,7 @@ public class ExecTest extends SshTestBase {
       assertNotNull("expect FOO", config.getState().get("FOO"));
       assertEquals("expect FOO to be 3", 3L, config.getState().get("FOO"));
       assertNotNull("expect A", config.getState().get("A"));
-      assertEquals("expect A to be a", "alpha", config.getState().get("A"));
+      assertEquals("expect A to be alpha but was: "+config.getState().get("A"), "alpha", config.getState().get("A"));
       assertNotNull("expect B", config.getState().get("B"));
       assertEquals("expect B to be b", "bravo", config.getState().get("B"));
       assertNotNull("expect C", config.getState().get("C"));

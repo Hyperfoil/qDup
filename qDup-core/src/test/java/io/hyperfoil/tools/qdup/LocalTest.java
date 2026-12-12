@@ -291,7 +291,7 @@ public class LocalTest extends SshTestBase{
         hostJson.set("container","quay.io/fedora/fedora");
         hostJson.set("platform",getContainerPlatform());
         HostDefinition hostDefinition = new HostDefinition(hostJson);
-        Host host = hostDefinition.toHost(new State(""));        
+        Host host = hostDefinition.toHost(new State(""),null);
         assertFalse(host.isLocal());
         assertTrue(host.isContainer());
         File toSend = null;
@@ -411,7 +411,7 @@ public class LocalTest extends SshTestBase{
             Local local = new Local(getBuilder().buildConfig(Parser.getInstance()));
             local.upload(toSend.getPath(),"/tmp/foo.txt",host);
             String lsOutput = shell.shSync("ls -l /tmp");
-            assertTrue("/tmp/foo.txt should exist in container",lsOutput.contains("foo.txt"));
+            assertTrue("/tmp/foo.txt should exist in container\n"+lsOutput,lsOutput.contains("foo.txt"));
         } catch (IOException e) {
             e.printStackTrace();
         } finally {
@@ -507,7 +507,7 @@ public class LocalTest extends SshTestBase{
         hostJson.set("container","quay.io/fedora/fedora:42");
         hostJson.set("platform",getContainerPlatform());
         HostDefinition hostDefinition = new HostDefinition(hostJson);
-        Host host = hostDefinition.toHost(new State(""));
+        Host host = hostDefinition.toHost(new State(""),null);
         AbstractShell shell = AbstractShell.getShell(
                 "remote_container_download_file",
                 host,
@@ -540,7 +540,7 @@ public class LocalTest extends SshTestBase{
         hostJson.set("container","quay.io/fedora/fedora");
         hostJson.set("platform",getContainerPlatform());
         HostDefinition hostDefinition = new HostDefinition(hostJson);
-        Host host = hostDefinition.toHost(new State(""));
+        Host host = hostDefinition.toHost(new State(""),null);
         AbstractShell shell = AbstractShell.getShell(
                 "remote_container_download_folder",
                 host,
