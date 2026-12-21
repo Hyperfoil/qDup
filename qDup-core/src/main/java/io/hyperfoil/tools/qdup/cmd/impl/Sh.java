@@ -63,6 +63,12 @@ public class Sh extends Cmd {
     @Override
     public void run(String input, Context context) {
         populatedCommand = populateStateVariables(command,this,context);
+        //capture restart triggered by previous cmd using previous cmd's idle-timer
+        boolean connected = context.getShell().ensureConnected();
+        if(!connected){
+            logger.error("shell is not connected to run "+populatedCommand);
+
+        }
         //enable stream logging if enabled
         if(context.getCoordinator().getGlobals().getSetting(Globals.STREAM_LOGGING,false)){
             context.log(populatedCommand);
@@ -81,6 +87,13 @@ public class Sh extends Cmd {
         }
         if(populatedCommand.contains(getPatternPrefix())){
 
+        }
+
+        if(hasCustomIdleTimer()){
+            //set the reconnect time based on how long the command might be "idle"
+            context.getShell().setMaxReconnectAttempts( (int)(getIdleTimer(context.getState()) / context.getShell().getReconnectDelay()));
+        }else{
+            context.getShell().setMaxReconnectAttempts(0); //return to default
         }
         context.getCommandTimer().start("invoke");
         //TODO do we need to manually remove the lineObserver?

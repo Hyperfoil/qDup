@@ -111,6 +111,8 @@ public abstract class AbstractShell {
     private SecretFilter filter;
 
     private Host host;
+    private int maxReconnectAttempts = MAX_RECONNECT_ATTEMPTS;
+    private int reconnectDelay = RECONNECT_RETRY_DELAY;
 
     public static final AbstractShell getShell(String name, Host host,ScheduledThreadPoolExecutor executor,SecretFilter filter, String tracePath){
         return getShell(name,host,"",executor,filter,tracePath);
@@ -422,7 +424,7 @@ public abstract class AbstractShell {
         logger.tracef("%s sh: %s, lock: %s", getHost(), command, acquireLock);
         ShAction newAction = new ShAction(command,acquireLock,callback,prompt);
         lastCommand = command;
-
+        boolean sendCommand = ensureConnected(); //this might need to occur before sessionStreams are setup because it could change the session stream?
         if (acquireLock) {
             try {
                 shellLock.acquire();
@@ -459,10 +461,10 @@ public abstract class AbstractShell {
         //always add the callbak to clear current action
             addShObserver(SH_CALLBACK,this::callback);
         //}
-        boolean sendCommand = ensureConnected();
+
         if ( sendCommand ){
             if (!command.isEmpty()){
-                //is there a reace between sessionStreams updating command and the response filtering out the command for the previous command
+                //is there a race between sessionStreams updating command and the response filtering out the command for the previous command
                 //could test with a slow writing stream on sessionStreams that occurs after promptStream
                 if(host.hasPS2()){
                     String subCommand = command.replaceAll("\r?\n","\n"+host.getPS2());
@@ -642,16 +644,26 @@ public abstract class AbstractShell {
                     attempts++;
                     if(!isOpen() || !isReady()){
                         try {
-                            Thread.sleep(RECONNECT_RETRY_DELAY);
+                            Thread.sleep(reconnectDelay);
                         }catch(InterruptedException e){
 
                         }
                     }
                 }
-            }while ( (!isReady() || !isOpen()) && attempts < MAX_RECONNECT_ATTEMPTS);
+            }while ( (!isReady() || !isOpen()) && attempts < maxReconnectAttempts);
         }
         return isOpen() && isReady();
     }
+    public int getReconnectDelay(){
+        return reconnectDelay;
+    }
+    public void setMaxReconnectAttempts(int maxReconnectAttempts) {
+        if(maxReconnectAttempts <= 0){
+            this.maxReconnectAttempts = MAX_RECONNECT_ATTEMPTS;
+        }
+        this.maxReconnectAttempts = maxReconnectAttempts;
+    }
+
     public void markAborting(){
         statusUpdater.set(this, Status.Closing);
     }

@@ -111,3 +111,34 @@ hosts:
     platform: podman
 ```
 The mapping definition is the only way to specify the container platform. The default platform is `podman` but `docker` is also supported.
+
+## jump-host connections
+
+Isolated server environments are often only accessible from a specific host.
+The `jump-host` definition on a `host` will tell qDup to connect through the specified host to reach the server.host
+
+```yaml
+hosts:
+    jump: me@proxy
+    sut:
+        username: me
+        hostname: server01
+        jump-host: jump
+```
+The above configuration would tell qDup to first connect to `jump` then connect to `sut` from `jump` for remote connections, upload, and download.
+
+## Non bash based scripts
+
+qDup uses several built in bash expressions (e.g. `echo $?`) to provide core functionality. Some servers do not offer those commands.
+Add the `is-shell: false` setting to a `host` definition and qDup will skip all bashed based internal commands.
+qDup normally sets the prompt when it connects to a new host (`export PS1='...'`) which cannot occur when `is-shell: false`.
+Add a `prompt: <prompt here>` to tell qdup what the remote connection uses at the end of each prompt.
+
+```yaml
+hosts:
+    switch:
+        username: root
+        hostname: ciscoswitch
+        is-shell: false #tell qDup it cannot use normal shell (bash) commands
+        prompt: ">> " #occurs after the variable part of the prompt
+```
