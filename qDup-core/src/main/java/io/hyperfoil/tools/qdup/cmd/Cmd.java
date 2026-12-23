@@ -519,11 +519,15 @@ public abstract class Cmd {
               context!=null ? context.getState() : null,
               context!=null ? context.getCoordinator() : null,
               context!=null ? context.getTimestamps() : null,
+              context!=null ? context.getHost() : null,
               new Ref(cmd)
       );
    }
    public static List<String> getStateVariables(String command, Cmd cmd, State state, Coordinator coordinator,Json timestamps,Ref ref){
-      PatternValuesMap map = new PatternValuesMap(cmd,state,coordinator,timestamps,ref);
+      return getStateVariables(command,cmd,state,coordinator,timestamps,null,ref);
+   }
+   public static List<String> getStateVariables(String command, Cmd cmd, State state, Coordinator coordinator,Json timestamps,Host host,Ref ref){
+      PatternValuesMap map = new PatternValuesMap(cmd,state,coordinator,timestamps,host,ref);
       List<String> rtrn = Collections.EMPTY_LIST;
       try {
          rtrn = StringUtil.getPatternNames(
@@ -568,7 +572,9 @@ public abstract class Cmd {
               context == null ? null : context.getState(),
               context == null ? null : context.getCoordinator(),
               context == null ? null : context.getTimestamps(),
-              new Ref(cmd)
+              context == null ? null : context.getHost(),
+              new Ref(cmd),
+              false
       );
    }
    public static String populateStateVariables(String command, Cmd cmd, State state, Coordinator coordinator, Json timestamps) {
@@ -578,6 +584,9 @@ public abstract class Cmd {
       return populateStateVariables(command,cmd,state,coordinator,timestamps,ref,false);
    }
    public static String populateStateVariables(String command, Cmd cmd, State state, Coordinator coordinator, Json timestamps, Ref ref,boolean partial) {
+      return populateStateVariables(command,cmd,state,coordinator,timestamps,null,ref,partial);
+   }
+   public static String populateStateVariables(String command, Cmd cmd, State state, Coordinator coordinator, Json timestamps, Host host, Ref ref,boolean partial) {
 
       String rtrn = null;
       if(command == null){
@@ -585,7 +594,7 @@ public abstract class Cmd {
       }else if(!hasStateReference(command,cmd)){
          rtrn = command;
       }else {
-         PatternValuesMap map = new PatternValuesMap(cmd, state, coordinator, timestamps, ref);
+         PatternValuesMap map = new PatternValuesMap(cmd, state, coordinator, timestamps, host, ref);
          try {
             List<String> jsSnippets = ((coordinator != null && coordinator.getGlobals().getJsSnippets() != null) ? coordinator.getGlobals().getJsSnippets() : new ArrayList<>())
                     .stream()

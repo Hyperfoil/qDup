@@ -1,6 +1,7 @@
 package io.hyperfoil.tools.qdup.cmd;
 
 import io.hyperfoil.tools.qdup.Coordinator;
+import io.hyperfoil.tools.qdup.Host;
 import io.hyperfoil.tools.qdup.State;
 import io.hyperfoil.tools.qdup.config.yaml.HostDefinition;
 import io.hyperfoil.tools.qdup.shell.AbstractShell;
@@ -36,13 +37,16 @@ public class PatternValuesMap implements Map<Object, Object>  , ProxyObject {
    public static final String QDUP_GLOBAL_COUNTERS = "counters";
    public static final String QDUP_GLOBAL_TIMESTAMPS = "timestamps";
 
+   public static final String QDUP_GLOBAL_HOST = "host";
+
    public static final String QDUP_GLOBAL_ABORTED = "ABORTED";
-   public static final Set<String> QDUP_GLOBAL_KEYS = Sets.of(QDUP_GLOBAL_STATE,QDUP_GLOBAL_SIGNALS,QDUP_GLOBAL_COUNTERS,QDUP_GLOBAL_TIMESTAMPS,QDUP_GLOBAL_ABORTED, HostDefinition.QDUP_PROMPT_VARIABLE);
+   public static final Set<String> QDUP_GLOBAL_KEYS = Sets.of(QDUP_GLOBAL_STATE,QDUP_GLOBAL_SIGNALS,QDUP_GLOBAL_COUNTERS,QDUP_GLOBAL_TIMESTAMPS,QDUP_GLOBAL_HOST,QDUP_GLOBAL_ABORTED, HostDefinition.QDUP_PROMPT_VARIABLE);
 
    private Cmd cmd;
    private State state;
    private Coordinator coordinator;
    private Json timestamps;
+   private Host host;
    private Cmd.Ref ref;
 
    public PatternValuesMap(Cmd cmd, Context context, Cmd.Ref ref) {
@@ -50,9 +54,14 @@ public class PatternValuesMap implements Map<Object, Object>  , ProxyObject {
          context!=null ? context.getState() : null,
          context!=null ? context.getCoordinator() : null,
          context!=null ? context.getTimestamps() : new Json(),
+         context!=null ? context.getHost() : null,
          ref);
    }
    public PatternValuesMap(Cmd cmd, State state, Coordinator coordinator, Json timestamps,Cmd.Ref ref) {
+      this(cmd,state,coordinator,timestamps,null,ref);
+   }
+   public PatternValuesMap(Cmd cmd, State state, Coordinator coordinator, Json timestamps, Host host, Cmd.Ref ref) {
+      this.host = host;
       this.cmd = cmd;
       this.state = state == null ? new State(State.RUN_PREFIX) : state;
       this.coordinator = coordinator;
@@ -126,6 +135,17 @@ public class PatternValuesMap implements Map<Object, Object>  , ProxyObject {
          rtrn.set("counters", counter);
       }
       rtrn.set("timestamps",timestamps);
+      if(host!=null && host.getHostName()!=null){
+         Json hostJson = new Json(false);
+         hostJson.set(HostDefinition.HOSTNAME, host.getHostName());
+         hostJson.set(HostDefinition.USERNAME, host.getUserName());
+         hostJson.set("alias", host.getShortHostName());
+         hostJson.set(HostDefinition.IS_SHELL,host.isShell());
+         if(host.isLocal()){
+             hostJson.set(HostDefinition.LOCAL,host.isLocal());
+         }
+         rtrn.set(QDUP_GLOBAL_HOST,hostJson);
+      }
       rtrn.set(HostDefinition.QDUP_PROMPT_VARIABLE, AbstractShell.PROMPT);
       return rtrn;
    }

@@ -1,5 +1,6 @@
 package io.hyperfoil.tools.qdup.cmd;
 
+import io.hyperfoil.tools.qdup.Host;
 import io.hyperfoil.tools.qdup.State;
 import io.hyperfoil.tools.qdup.config.yaml.HostDefinition;
 import io.hyperfoil.tools.qdup.shell.AbstractShell;
@@ -43,6 +44,28 @@ public class PatternValuesMapTest {
         String response = Cmd.populateStateVariables("${{"+PatternValuesMap.QDUP_GLOBAL+".timestamps.start}}",cmd,state,null,timestamps,ref);
 
         assertEquals("should find timestamps","1",response);
+    }
+    @Test
+    public void qdup_global_host_found(){
+        Cmd cmd = Cmd.sh("ls");
+        State state = new State(State.RUN_PREFIX);
+        Cmd.Ref ref = new Cmd.Ref(cmd);
+        Host host = new Host("user","example.com");
+
+        String response = Cmd.populateStateVariables("${{"+PatternValuesMap.QDUP_GLOBAL+"."+PatternValuesMap.QDUP_GLOBAL_HOST+".alias}}",cmd,state,null,null,host,ref,false);
+
+        assertEquals("should find host name","example",response);
+    }
+    @Test
+    public void qdup_global_host_missing_without_host(){
+        Cmd cmd = Cmd.sh("ls");
+        State state = new State(State.RUN_PREFIX);
+        Cmd.Ref ref = new Cmd.Ref(cmd);
+
+        String input = "${{"+PatternValuesMap.QDUP_GLOBAL+"."+PatternValuesMap.QDUP_GLOBAL_HOST+"}}";
+        String response = Cmd.populateStateVariables(input,cmd,state,null,null,ref);
+
+        assertEquals("host is not available without a host",input,response);
     }
     @Test
     public void qdup_global_timestamps_missing(){
